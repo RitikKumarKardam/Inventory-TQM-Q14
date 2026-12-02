@@ -41,7 +41,7 @@
           <tr>
             <th>SKU</th>
             <th>Product Name</th>
-            <th>Category</th>
+            <th>Category &amp; Brand</th>
             <th>Supplier</th>
             <th>Stock Units</th>
             <th>Reorder Level</th>
@@ -56,7 +56,10 @@
           <tr>
             <td><code style="font-weight: 600; color: var(--color-primary);">{{ p.sku }}</code></td>
             <td><strong>{{ p.name }}</strong></td>
-            <td><span class="badge badge-info">{{ p.category }}</span></td>
+            <td>
+              <span class="badge badge-info">{{ p.category }}</span>
+              <div style="font-size: 11px; color: var(--color-text-muted); margin-top: 2px;">{{ p.brand or 'Generic' }}</div>
+            </td>
             <td>{{ p.supplier }}</td>
             <td>
               {% if p.quantity == 0 %}
@@ -80,6 +83,7 @@
                       data-id="{{ p.id }}"
                       data-sku="{{ p.sku }}"
                       data-name="{{ p.name }}"
+                      data-brand="{{ p.brand or 'Generic' }}"
                       data-cat="{{ p.category }}"
                       data-supp="{{ p.supplier }}"
                       data-qty="{{ p.quantity }}"
@@ -178,12 +182,18 @@
           </div>
         </div>
 
-        <div class="form-group">
-          <label class="form-label">Item Status</label>
-          <select name="status" class="form-control">
-            <option value="Active" selected>Active</option>
-            <option value="Inactive">Inactive</option>
-          </select>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+          <div class="form-group">
+            <label class="form-label">Brand</label>
+            <input type="text" name="brand" class="form-control" value="Generic" placeholder="e.g. Logitech, TP-Link, JK Paper">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Item Status</label>
+            <select name="status" class="form-control">
+              <option value="Active" selected>Active</option>
+              <option value="Inactive">Inactive</option>
+            </select>
+          </div>
         </div>
       </div>
       <div class="modal-footer">
@@ -252,12 +262,18 @@
           </div>
         </div>
 
-        <div class="form-group">
-          <label class="form-label">Status</label>
-          <select id="edit-status" name="status" class="form-control">
-            <option value="Active">Active</option>
-            <option value="Inactive">Inactive</option>
-          </select>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+          <div class="form-group">
+            <label class="form-label">Brand</label>
+            <input type="text" id="edit-brand" name="brand" class="form-control" value="Generic">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Status</label>
+            <select id="edit-status" name="status" class="form-control">
+              <option value="Active">Active</option>
+              <option value="Inactive">Inactive</option>
+            </select>
+          </div>
         </div>
       </div>
       <div class="modal-footer">
@@ -308,6 +324,7 @@
 
       document.getElementById("edit-sku").value = btn.getAttribute("data-sku");
       document.getElementById("edit-name").value = btn.getAttribute("data-name");
+      document.getElementById("edit-brand").value = btn.getAttribute("data-brand") || "Generic";
       document.getElementById("edit-quantity").value = btn.getAttribute("data-qty");
       document.getElementById("edit-reorder").value = btn.getAttribute("data-reorder");
       document.getElementById("edit-price").value = btn.getAttribute("data-price");

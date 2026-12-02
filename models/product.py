@@ -11,3 +11,4 @@ class ProductData:
     category_id: int | None = None
     supplier_id: int | None = None
     status: str = "Active"
+    brand: str = "Generic"

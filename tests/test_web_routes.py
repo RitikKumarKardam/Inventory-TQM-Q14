@@ -82,6 +82,11 @@ def test_authenticated_web_routes():
         "/reports",
         "/viva-guide",
         "/profile",
+        "/stakeholders",
+        "/pos",
+        "/procurement",
+        "/warehouses",
+        "/admin/members",
         "/api/metrics",
         "/api/pareto",
         "/api/abc",
@@ -732,6 +737,163 @@ def test_product_delete_modal_and_stock_actions():
     ps.delete_product(prod_id)
 
 
+def test_stakeholder_requirements_m01_to_m11():
+    """Verify full M01-M11 Stakeholder Requirements, Poka-Yoke controls, RBAC, and End-to-End process flow."""
+    from database.db import get_conn
+    from services.pos_service import POSService
+    from services.procurement_service import ProcurementService
+    from services.warehouse_service import WarehouseService
+    from services.stakeholder_service import StakeholderService
+
+    client = app.test_client()
+    client.post("/login", data={"username": "prariti", "password": "Rp@12345678"})
+
+    # 1. Verify all 21 Stakeholder Requirement rows (FR-01 to FR-27, M01 to M11) appear on /stakeholders
+    res_st = client.get("/stakeholders")
+    assert res_st.status_code == 200
+    st_html = res_st.data.decode("utf-8")
+    for mod in [f"M{i:02d}" for i in range(1, 12)]:
+        assert mod in st_html, f"Missing module {mod} on /stakeholders"
+    assert "FR-01" in st_html
+    assert "FR-21" in st_html
+    assert "Super Software Admin" in st_html
+
+    # 2. Verify M01-M11 functional pages render cleanly with real features
+    res_pos = client.get("/pos")
+    assert res_pos.status_code == 200
+    pos_html = res_pos.data.decode("utf-8")
+    assert "POS Billing Terminal" in pos_html
+    assert "Promotions M07" in pos_html
+    assert "Loyalty Customers M07" in pos_html
+
+    res_proc = client.get("/procurement")
+    assert res_proc.status_code == 200
+    assert "Goods Receipt Notes (GRN)" in res_proc.data.decode("utf-8")
+
+    res_wh = client.get("/warehouses")
+    assert res_wh.status_code == 200
+    assert "Multi-Store Warehouse" in res_wh.data.decode("utf-8")
+
+    res_rep = client.get("/reports")
+    assert res_rep.status_code == 200
+    rep_html = res_rep.data.decode("utf-8")
+    assert "Fast / Slow-Moving Product Analysis" in rep_html
+    assert "Branch Performance Comparison" in rep_html
+
+    res_tqm = client.get("/tqm")
+    assert res_tqm.status_code == 200
+    assert "Complaints &amp; CAPA (M10)" in res_tqm.data.decode("utf-8")
+
+    res_adm = client.get("/admin/members")
+    assert res_adm.status_code == 200
+    adm_html = res_adm.data.decode("utf-8")
+    assert "Staff Shift Rostering" in adm_html
+    assert "Super Admin &amp; Multi-Business Platform Control" in adm_html
+
+    # 3. Verify End-to-End Simulation API (/api/simulation/run)
+    res_sim = client.post("/api/simulation/run")
+    assert res_sim.status_code == 200
+    sim_data = res_sim.get_json()
+    assert sim_data["success"] is True
+    assert sim_data["po_number"].startswith("PO-SIM-")
+    assert sim_data["grn_number"].startswith("GRN-SIM-")
+    assert sim_data["invoice_number"].startswith("INV-SIM-")
+
+    # 4. Poka-Yoke Controls Verification
+    # 4a. M02/M05: Prevent negative stock on POS checkout
+    res_neg = client.post(
+        "/pos/checkout",
+        json={"items": [{"product_id": 1, "quantity": 999999}], "store_id": 1, "payment_method": "Cash"},
+    )
+    assert res_neg.status_code == 400
+    assert "Poka-Yoke" in res_neg.get_json()["error"]
+
+    # 4b. M02/M07: Coupon validation & POS checkout + Void Invoice restores stock
+    conn = get_conn()
+    qty_before = conn.execute("SELECT quantity FROM products WHERE id = 1").fetchone()["quantity"]
+    conn.close()
+    res_sale = client.post(
+        "/pos/checkout",
+        json={
+            "items": [{"product_id": 1, "quantity": 1}],
+            "customer_id": 1,
+            "store_id": 1,
+            "coupon_code": "WELCOME10",
+            "payment_method": "UPI",
+        },
+    )
+    assert res_sale.status_code == 200
+    sale_json = res_sale.get_json()
+    assert sale_json["success"] is True
+    inv_no = sale_json["invoice_no"]
+
+    res_void = client.post(f"/pos/invoice/{inv_no}/void", data={"reason": "Test void rollback"}, follow_redirects=True)
+    assert res_void.status_code == 200
+    conn = get_conn()
+    qty_after_void = conn.execute("SELECT quantity FROM products WHERE id = 1").fetchone()["quantity"]
+    conn.close()
+    assert qty_after_void == qty_before
+
+    # 4c. M04: Return without valid invoice blocked
+    ret_bad = POSService.process_customer_return("INV-NONEXISTENT-999", 1, 1, "Defective")
+    assert ret_bad["success"] is False
+
+    # 4d. M05/M06: GRN Accepted + Rejected != Total Received blocked
+    grn_bad = ProcurementService.record_grn(None, 1, 1, 1, "CH-001", "Tester", 10, 8, 1)
+    assert grn_bad["success"] is False
+    assert "Poka-Yoke" in grn_bad["error"]
+
+    # 4e. M05: Same-store stock transfer blocked
+    trf_bad = WarehouseService.create_stock_transfer(1, 1, 1, 2)
+    assert trf_bad["success"] is False
+    assert "Poka-Yoke" in trf_bad["error"]
+
+    # 4f. M07: Duplicate phone customer registration blocked
+    dup_cust = POSService.create_customer("Duplicate Phone User", "+91 9876500001")
+    assert dup_cust["success"] is False
+    assert "Poka-Yoke" in dup_cust["error"]
+
+    # 4g. M10: CAPA closure without Root Cause / Corrective Action blocked
+    comp_res = StakeholderService.create_complaint("Test Buyer", "9999988888", "Billing Discrepancy", "Test issue")
+    assert comp_res["success"] is True
+    conn = get_conn()
+    comp_id = conn.execute("SELECT id FROM customer_complaints WHERE complaint_no = ?", (comp_res["complaint_no"],)).fetchone()["id"]
+    conn.close()
+    capa_bad = StakeholderService.update_complaint_capa(comp_id, "", "", "Resolved")
+    assert capa_bad["success"] is False
+    assert "Poka-Yoke" in capa_bad["error"]
+    capa_ok = StakeholderService.update_complaint_capa(comp_id, "Tax rule typo", "Enabled auto-GST lock", "Resolved")
+    assert capa_ok["success"] is True
+
+    # 4h. M11: Duplicate business account blocked & Non-Admin RBAC blocked
+    dup_biz = StakeholderService.create_platform_account("Amrapali University Logistics & Retail ERP", "Starter Retail", 5, 1, "2027-12-31")
+    assert dup_biz["success"] is False
+    assert "Poka-Yoke" in dup_biz["error"]
+
+    # Validate coupon API + Admin backup download
+    res_cp = client.post("/api/pos/validate-coupon", json={"coupon_code": "WELCOME10", "subtotal": 1000})
+    assert res_cp.status_code == 200
+    assert res_cp.get_json()["valid"] is True
+
+    res_bk = client.get("/admin/backup/download")
+    assert res_bk.status_code == 200
+
+    client.get("/logout")
+    client.post("/login", data={"username": "member", "password": "member123", "role_hint": "Member"})
+    res_rb = client.post("/admin/platform/create", data={"business_name": "Unauthorized Biz"}, follow_redirects=True)
+    assert "Access Denied" in res_rb.data.decode("utf-8")
+
+    # Clean up temporary simulation/test records to keep database clean
+    conn = get_conn()
+    conn.execute("DELETE FROM purchase_orders WHERE po_number = ?", (sim_data["po_number"],))
+    conn.execute("DELETE FROM goods_receipt_notes WHERE grn_number = ?", (sim_data["grn_number"],))
+    conn.execute("DELETE FROM sales_invoices WHERE invoice_no IN (?, ?)", (sim_data["invoice_number"], inv_no))
+    conn.execute("DELETE FROM customer_complaints WHERE id = ?", (comp_id,))
+    conn.execute("UPDATE products SET quantity = quantity - 9 WHERE id = 1 AND quantity >= 9")
+    conn.commit()
+    conn.close()
+
+
 if __name__ == '__main__':
     tests = [
         test_login_and_roles,
@@ -746,6 +908,7 @@ if __name__ == '__main__':
         test_logout_confirmation_and_all_devices,
         test_sidebar_theme_toggle,
         test_product_delete_modal_and_stock_actions,
+        test_stakeholder_requirements_m01_to_m11,
     ]
     passed = 0
     for t in tests:

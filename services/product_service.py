@@ -21,6 +21,7 @@ class ProductService:
                 p.id,p.sku,p.name,
                 COALESCE(c.name,'-') AS category,
                 COALESCE(s.name,'-') AS supplier,
+                COALESCE(p.brand,'Generic') AS brand,
                 p.quantity,p.reorder_level,p.price,p.status
             FROM products p
             LEFT JOIN categories c ON c.id=p.category_id
@@ -76,7 +77,7 @@ class ProductService:
                     """
                     UPDATE products
                     SET sku=?,name=?,category_id=?,supplier_id=?,quantity=?,
-                        reorder_level=?,price=?,status=?,updated_at=CURRENT_TIMESTAMP
+                        reorder_level=?,price=?,status=?,brand=?,updated_at=CURRENT_TIMESTAMP
                     WHERE id=?
                     """,
                     (
@@ -88,6 +89,7 @@ class ProductService:
                         reorder,
                         price,
                         data.status,
+                        data.brand or "Generic",
                         product_id,
                     ),
                 )
@@ -96,8 +98,8 @@ class ProductService:
                 cur.execute(
                     """
                     INSERT INTO products(
-                        sku,name,category_id,supplier_id,quantity,reorder_level,price,status
-                    ) VALUES(?,?,?,?,?,?,?,?)
+                        sku,name,category_id,supplier_id,quantity,reorder_level,price,status,brand
+                    ) VALUES(?,?,?,?,?,?,?,?,?)
                     """,
                     (
                         sku,
@@ -108,6 +110,7 @@ class ProductService:
                         reorder,
                         price,
                         data.status,
+                        data.brand or "Generic",
                     ),
                 )
                 action = "CREATE_PRODUCT"

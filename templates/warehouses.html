@@ -1,0 +1,509 @@
+{% extends "base.html" %}
+
+{% block title %}Multi-Store Warehouses, Transfers &amp; Audits (M05, M10){% endblock %}
+
+{% block breadcrumbs %}
+  <li><a href="{{ url_for('dashboard') }}">Home</a></li>
+  <li><a href="{{ url_for('stakeholders') }}">Stakeholders (M01-M11)</a></li>
+  <li class="active">Warehouses &amp; Stores</li>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid" style="padding: 16px 20px 40px;">
+
+  <!-- 1. Header & Actions -->
+  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 14px;">
+    <div>
+      <div style="font-size: 13px; color: var(--color-text-muted); margin-bottom: 4px;">
+        <a href="{{ url_for('dashboard') }}" style="color: var(--color-primary); text-decoration: none;">Home</a>
+        <span style="margin: 0 6px;">/</span>
+        <span>Logistics &amp; Distribution</span>
+        <span style="margin: 0 6px;">/</span>
+        <span style="color: var(--color-text); font-weight: 600;">Multi-Store Warehouse Network (M05, M10)</span>
+      </div>
+      <h1 style="font-size: 24px; font-weight: 800; color: var(--color-text); margin: 0; display: flex; align-items: center; gap: 10px;">
+        <i class="bi bi-houses-fill" style="color: var(--color-primary);"></i>
+        <span>Multi-Store Warehouse &amp; Stock Transfer Network</span>
+      </h1>
+      <p style="font-size: 13.5px; color: var(--color-text-muted); margin: 4px 0 0;">
+        Multi-hub location balances, inter-branch transfer state-machine, and Poka-Yoke physical audit stock reconciliation.
+      </p>
+    </div>
+
+    <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+      <button type="button" class="btn btn-outline" onclick="openAuditModal()" style="display: inline-flex; align-items: center; gap: 8px;">
+        <i class="bi bi-clipboard-check-fill"></i>
+        <span>Record Physical Audit (M10)</span>
+      </button>
+      <button type="button" class="btn btn-primary" onclick="openTransferModal()" style="display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 4px 12px rgba(11, 61, 145, 0.25);">
+        <i class="bi bi-arrow-left-right"></i>
+        <span>Request Stock Transfer</span>
+      </button>
+      <a href="{{ url_for('stakeholders') }}" class="btn btn-outline" style="display: inline-flex; align-items: center; gap: 8px;">
+        <i class="bi bi-diagram-3-fill"></i>
+        <span>Stakeholders Matrix</span>
+      </a>
+    </div>
+  </div>
+
+  <!-- 2. KPI Summary Tiles -->
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px;">
+    <div class="kpi-card kpi-blue">
+      <div class="kpi-content">
+        <div class="kpi-title">Active Warehouse Hubs</div>
+        <div class="kpi-value">{{ stores|length }}</div>
+        <div class="kpi-subtext">Integrated store locations</div>
+      </div>
+      <div class="kpi-icon-box"><i class="bi bi-buildings"></i></div>
+    </div>
+    
+    <div class="kpi-card kpi-cyan">
+      <div class="kpi-content">
+        <div class="kpi-title">Store Inventory Records</div>
+        <div class="kpi-value">{{ store_inventory|length }}</div>
+        <div class="kpi-subtext">Location-item balances</div>
+      </div>
+      <div class="kpi-icon-box"><i class="bi bi-boxes"></i></div>
+    </div>
+
+    {% set in_transit = namespace(val=0) %}
+    {% for t in transfers %}
+      {% if t.status in ('Approved', 'Dispatched') %}
+        {% set in_transit.val = in_transit.val + 1 %}
+      {% endif %}
+    {% endfor %}
+    <div class="kpi-card {% if in_transit.val > 0 %}kpi-yellow{% else %}kpi-green{% endif %}">
+      <div class="kpi-content">
+        <div class="kpi-title">In-Transit Transfers</div>
+        <div class="kpi-value">{{ in_transit.val }}</div>
+        <div class="kpi-subtext">Of {{ transfers|length }} total inter-store transfers</div>
+      </div>
+      <div class="kpi-icon-box"><i class="bi bi-truck"></i></div>
+    </div>
+
+    {% set total_audits = audits|length %}
+    {% set zero_var = namespace(val=0) %}
+    {% for a in audits %}
+      {% if a.variance == 0 %}
+        {% set zero_var.val = zero_var.val + 1 %}
+      {% endif %}
+    {% endfor %}
+    {% set stock_acc = ((zero_var.val / (total_audits or 1)) * 100)|round(1) %}
+    <div class="kpi-card {% if stock_acc >= 95.0 %}kpi-green{% else %}kpi-yellow{% endif %}">
+      <div class="kpi-content">
+        <div class="kpi-title">Physical Stock Accuracy</div>
+        <div class="kpi-value">{{ stock_acc }}%</div>
+        <div class="kpi-subtext">Based on {{ total_audits }} physical count audits</div>
+      </div>
+      <div class="kpi-icon-box"><i class="bi bi-clipboard2-check"></i></div>
+    </div>
+  </div>
+
+  <!-- 3. Navigation Tabs -->
+  <div class="card">
+    <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-bottom: 1px solid var(--color-border);">
+      <div style="display: flex; gap: 20px; align-items: center;">
+        <button type="button" class="wh-tab-btn active" onclick="switchWhTab('inventory')" id="tab-inventory-btn" style="background: none; border: none; font-weight: 700; font-size: 14px; padding: 8px 0; border-bottom: 2px solid var(--color-primary); color: var(--color-primary); cursor: pointer;">
+          <i class="bi bi-boxes"></i> Multi-Store Inventory ({{ store_inventory|length }})
+        </button>
+        <button type="button" class="wh-tab-btn" onclick="switchWhTab('transfers')" id="tab-transfers-btn" style="background: none; border: none; font-weight: 600; font-size: 14px; padding: 8px 0; border-bottom: 2px solid transparent; color: var(--color-text-muted); cursor: pointer;">
+          <i class="bi bi-arrow-left-right"></i> Stock Transfers ({{ transfers|length }})
+        </button>
+        <button type="button" class="wh-tab-btn" onclick="switchWhTab('audits')" id="tab-audits-btn" style="background: none; border: none; font-weight: 600; font-size: 14px; padding: 8px 0; border-bottom: 2px solid transparent; color: var(--color-text-muted); cursor: pointer;">
+          <i class="bi bi-clipboard-data"></i> Physical Count Audits ({{ audits|length }})
+        </button>
+      </div>
+      <div style="font-size: 12.5px; color: var(--color-text-muted);">
+        ISO 9001 Clause 8.5.4 • Preservation &amp; Traceability
+      </div>
+    </div>
+
+    <div class="card-body" style="padding: 0;">
+
+      <!-- TAB 1: MULTI-STORE INVENTORY -->
+      <div id="tab-inventory" class="wh-tab-panel" style="display: block;">
+        <div style="padding: 12px 18px; background: var(--color-surface-alt); border-bottom: 1px solid var(--color-border); display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+          <div style="font-weight: 700; font-size: 12.5px; color: var(--color-text-muted); text-transform: uppercase;">Filter by Store:</div>
+          <button type="button" class="store-filter-pill active" onclick="filterByStore('ALL')" style="border: 1px solid var(--color-primary); background: var(--color-primary); color: #fff; padding: 3px 12px; border-radius: var(--radius-pill); font-size: 12px; font-weight: 600; cursor: pointer;">
+            All Hubs
+          </button>
+          {% for st in stores %}
+          <button type="button" class="store-filter-pill" onclick="filterByStore('{{ st.name }}')" style="border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text); padding: 3px 12px; border-radius: var(--radius-pill); font-size: 12px; font-weight: 600; cursor: pointer;">
+            {{ st.name }}
+          </button>
+          {% endfor %}
+        </div>
+
+        <div class="table-responsive">
+          <table class="table-amrapali" id="wh-inv-table">
+            <thead>
+              <tr>
+                <th>Warehouse / Store</th>
+                <th>Product SKU</th>
+                <th>Product Name</th>
+                <th>Category</th>
+                <th>Brand</th>
+                <th>Stock Units</th>
+                <th>Reorder Level</th>
+                <th>Unit Price (₹)</th>
+                <th>Stock Valuation (₹)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in store_inventory %}
+              <tr class="inv-row" data-store="{{ item.store_name }}">
+                <td>
+                  <strong>{{ item.store_name }}</strong>
+                  <div style="font-size: 11px; color: var(--color-text-muted);">{{ item.store_code }}</div>
+                </td>
+                <td><code style="font-weight: 700; color: var(--color-primary);">{{ item.sku }}</code></td>
+                <td><strong>{{ item.product_name }}</strong></td>
+                <td><span class="badge badge-info">{{ item.category_name }}</span></td>
+                <td>{{ item.brand }}</td>
+                <td>
+                  {% if item.quantity == 0 %}
+                    <span class="badge badge-danger">Out of Stock (0)</span>
+                  {% elif item.quantity <= item.reorder_level %}
+                    <span class="badge badge-warning">Low ({{ item.quantity }})</span>
+                  {% else %}
+                    <span class="badge badge-success">{{ item.quantity }} units</span>
+                  {% endif %}
+                </td>
+                <td>{{ item.reorder_level }} units</td>
+                <td>₹{{ "{:,.2f}".format(item.price) }}</td>
+                <td><strong style="color: var(--color-text);">₹{{ "{:,.2f}".format(item.quantity * item.price) }}</strong></td>
+              </tr>
+              {% else %}
+              <tr>
+                <td colspan="9" style="text-align: center; padding: 24px; color: var(--color-text-muted);">No multi-store inventory records found.</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB 2: STOCK TRANSFERS -->
+      <div id="tab-transfers" class="wh-tab-panel" style="display: none;">
+        <div class="table-responsive">
+          <table class="table-amrapali">
+            <thead>
+              <tr>
+                <th>Transfer No</th>
+                <th>Source Store</th>
+                <th>Destination Store</th>
+                <th>Product SKU &amp; Name</th>
+                <th>Qty</th>
+                <th>Status</th>
+                <th>Requested By</th>
+                <th>Notes</th>
+                <th style="text-align: right;">Action &amp; State Machine</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for t in transfers %}
+              <tr>
+                <td><code style="font-weight: 700; color: var(--color-primary);">{{ t.transfer_no }}</code></td>
+                <td><i class="bi bi-arrow-up-right" style="color: var(--color-danger);"></i> <strong>{{ t.from_store_name }}</strong></td>
+                <td><i class="bi bi-arrow-down-left" style="color: var(--color-success);"></i> <strong>{{ t.to_store_name }}</strong></td>
+                <td><strong>{{ t.product_name }}</strong> <div style="font-size: 11px; color: var(--color-text-muted);">{{ t.sku }}</div></td>
+                <td><span class="badge badge-info" style="font-size: 12.5px;">{{ t.quantity }} units</span></td>
+                <td>
+                  <span class="badge {% if t.status == 'Received' %}badge-success{% elif t.status == 'Dispatched' %}badge-warning{% elif t.status == 'Approved' %}badge-primary{% elif t.status == 'Cancelled' %}badge-danger{% else %}badge-info{% endif %}">
+                    {{ t.status }}
+                  </span>
+                </td>
+                <td style="font-size: 12px; color: var(--color-text-muted);">{{ t.requested_by }}</td>
+                <td style="font-size: 12px; color: var(--color-text-muted);">{{ t.notes or '-' }}</td>
+                <td style="text-align: right; white-space: nowrap;">
+                  {% if t.status == 'Pending' %}
+                    <form action="{{ url_for('warehouse_transfer_action', transfer_id=t.id) }}" method="POST" style="display: inline-block;">
+                      <input type="hidden" name="action" value="approve">
+                      <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-check2"></i> Approve</button>
+                    </form>
+                    <form action="{{ url_for('warehouse_transfer_action', transfer_id=t.id) }}" method="POST" style="display: inline-block;">
+                      <input type="hidden" name="action" value="cancel">
+                      <button type="submit" class="btn btn-outline btn-sm" style="color: var(--color-danger); border-color: var(--color-danger);"><i class="bi bi-x"></i> Cancel</button>
+                    </form>
+                  {% elif t.status == 'Approved' %}
+                    <form action="{{ url_for('warehouse_transfer_action', transfer_id=t.id) }}" method="POST" style="display: inline-block;">
+                      <input type="hidden" name="action" value="dispatch">
+                      <button type="submit" class="btn btn-warning btn-sm"><i class="bi bi-truck"></i> Dispatch</button>
+                    </form>
+                  {% elif t.status == 'Dispatched' %}
+                    <form action="{{ url_for('warehouse_transfer_action', transfer_id=t.id) }}" method="POST" style="display: inline-block;">
+                      <input type="hidden" name="action" value="receive">
+                      <button type="submit" class="btn btn-success btn-sm"><i class="bi bi-box-arrow-in-down"></i> Receive</button>
+                    </form>
+                  {% elif t.status == 'Received' %}
+                    <span style="font-size: 12px; color: var(--color-success); font-weight: 600;"><i class="bi bi-check-all"></i> Inwarded</span>
+                  {% endif %}
+                </td>
+              </tr>
+              {% else %}
+              <tr>
+                <td colspan="9" style="text-align: center; padding: 24px; color: var(--color-text-muted);">No stock transfers logged.</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB 3: PHYSICAL COUNT AUDITS -->
+      <div id="tab-audits" class="wh-tab-panel" style="display: none;">
+        <div class="table-responsive">
+          <table class="table-amrapali">
+            <thead>
+              <tr>
+                <th>Audit No</th>
+                <th>Store / Warehouse</th>
+                <th>Product Item</th>
+                <th>System Stock</th>
+                <th>Physical Count</th>
+                <th>Variance (Delta)</th>
+                <th>Poka-Yoke Status</th>
+                <th>Auditor &amp; Reason</th>
+                <th>Audit Date</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for a in audits %}
+              <tr>
+                <td><code style="font-weight: 700; color: var(--color-primary);">{{ a.audit_no }}</code></td>
+                <td><strong>{{ a.store_name }}</strong></td>
+                <td><strong>{{ a.product_name }}</strong> <div style="font-size: 11px; color: var(--color-text-muted);">{{ a.sku }}</div></td>
+                <td><strong>{{ a.system_quantity }} units</strong></td>
+                <td><strong style="color: var(--color-primary);">{{ a.physical_quantity }} units</strong></td>
+                <td>
+                  {% if a.variance == 0 %}
+                    <span class="badge badge-success"><i class="bi bi-check-circle"></i> 0 (Balanced)</span>
+                  {% elif a.variance > 0 %}
+                    <span class="badge badge-info"><i class="bi bi-plus-circle"></i> +{{ a.variance }} units (Surplus)</span>
+                  {% else %}
+                    <span class="badge badge-danger"><i class="bi bi-dash-circle"></i> {{ a.variance }} units (Shortage)</span>
+                  {% endif %}
+                </td>
+                <td>
+                  <span class="badge badge-success">
+                    <i class="bi bi-shield-check"></i> Reconciled
+                  </span>
+                </td>
+                <td style="font-size: 12px;">
+                  <div>Auditor: <strong>{{ a.auditor }}</strong></div>
+                  <div style="color: var(--color-text-muted);">{{ a.reason or 'Routine physical cycle count' }}</div>
+                </td>
+                <td style="font-size: 12px; color: var(--color-text-muted);">{{ a.created_at[:16] }}</td>
+              </tr>
+              {% else %}
+              <tr>
+                <td colspan="9" style="text-align: center; padding: 24px; color: var(--color-text-muted);">No physical audits recorded.</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+</div>
+
+<!-- ====================================================================
+     MODAL 1: REQUEST STOCK TRANSFER
+     ==================================================================== -->
+<div class="modal-backdrop" id="modal-transfer" style="display: none;">
+  <div class="modal-dialog" style="max-width: 520px;">
+    <div class="modal-header">
+      <h3 class="modal-title"><i class="bi bi-arrow-left-right"></i> Inter-Store Stock Transfer Request</h3>
+      <button type="button" class="modal-close" onclick="closeTransferModal()"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <form action="{{ url_for('warehouse_create_transfer') }}" method="POST">
+      <div class="modal-body" style="padding: 20px;">
+        
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px;">
+          <div class="form-group">
+            <label style="font-size: 12px; font-weight: 700; margin-bottom: 4px; display: block;">Source Store (Origin) *</label>
+            <select name="from_store_id" id="trf-from-store" class="form-control" required onchange="checkStoreCollision()">
+              {% for st in stores %}
+              <option value="{{ st.id }}" {% if loop.index == 1 %}selected{% endif %}>{{ st.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label style="font-size: 12px; font-weight: 700; margin-bottom: 4px; display: block;">Destination Store *</label>
+            <select name="to_store_id" id="trf-to-store" class="form-control" required onchange="checkStoreCollision()">
+              {% for st in stores %}
+              <option value="{{ st.id }}" {% if loop.index == 2 %}selected{% endif %}>{{ st.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+
+        <div id="trf-collision-alert" style="display: none; padding: 6px 10px; border-radius: 4px; font-size: 11.5px; margin-bottom: 12px; background: var(--color-danger-bg); color: #991b1b;">
+          <i class="bi bi-exclamation-triangle-fill"></i> Poka-Yoke Alert: Source and Destination stores cannot be identical!
+        </div>
+
+        <div class="form-group" style="margin-bottom: 14px;">
+          <label style="font-size: 12px; font-weight: 700; margin-bottom: 4px; display: block;">Product to Transfer *</label>
+          <select name="product_id" class="form-control" required>
+            <option value="">-- Select Product Item --</option>
+            {% for p in products %}
+            <option value="{{ p.id }}">{{ p.sku }} - {{ p.name }} (System Stock: {{ p.quantity }})</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="form-group" style="margin-bottom: 14px;">
+          <label style="font-size: 12px; font-weight: 700; margin-bottom: 4px; display: block;">Transfer Quantity *</label>
+          <input type="number" name="quantity" class="form-control" min="1" value="5" required>
+        </div>
+
+        <div class="form-group">
+          <label style="font-size: 12px; font-weight: 700; margin-bottom: 4px; display: block;">Transfer Reason / Transit Notes</label>
+          <textarea name="notes" class="form-control" rows="2" placeholder="e.g. Stock balancing for upcoming regional promotion..."></textarea>
+        </div>
+
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="closeTransferModal()">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="btn-submit-transfer">
+          <i class="bi bi-send-fill"></i> Dispatch Transfer Request
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ====================================================================
+     MODAL 2: RECORD PHYSICAL AUDIT
+     ==================================================================== -->
+<div class="modal-backdrop" id="modal-audit" style="display: none;">
+  <div class="modal-dialog" style="max-width: 500px;">
+    <div class="modal-header">
+      <h3 class="modal-title"><i class="bi bi-clipboard-check-fill"></i> Physical Stock Count Audit (M10)</h3>
+      <button type="button" class="modal-close" onclick="closeAuditModal()"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <form action="{{ url_for('warehouse_record_audit') }}" method="POST">
+      <div class="modal-body" style="padding: 20px;">
+        
+        <div class="form-group" style="margin-bottom: 14px;">
+          <label style="font-size: 12px; font-weight: 700; margin-bottom: 4px; display: block;">Audited Store Location *</label>
+          <select name="store_id" class="form-control" required>
+            {% for st in stores %}
+            <option value="{{ st.id }}">{{ st.name }} ({{ st.location or st.code }})</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="form-group" style="margin-bottom: 14px;">
+          <label style="font-size: 12px; font-weight: 700; margin-bottom: 4px; display: block;">Audited Product Item *</label>
+          <select name="product_id" class="form-control" required>
+            <option value="">-- Select Product Item --</option>
+            {% for p in products %}
+            <option value="{{ p.id }}">{{ p.sku }} - {{ p.name }} (Total Master Stock: {{ p.quantity }})</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="form-group" style="margin-bottom: 14px;">
+          <label style="font-size: 12px; font-weight: 700; margin-bottom: 4px; display: block;">Physical Stock Counted (Floor Count) *</label>
+          <input type="number" name="physical_quantity" class="form-control" min="0" required placeholder="Enter physically counted number of units">
+          <div style="font-size: 11px; color: var(--color-text-muted); margin-top: 3px;">
+            Poka-Yoke: The system will automatically compute delta variance and update inventory balance.
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label style="font-size: 12px; font-weight: 700; margin-bottom: 4px; display: block;">Audit Reason / Root Cause Notes *</label>
+          <textarea name="reason" class="form-control" rows="2" placeholder="Routine cycle count, physical discrepancy check, broken pack..." required></textarea>
+        </div>
+
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="closeAuditModal()">Cancel</button>
+        <button type="submit" class="btn btn-primary">
+          <i class="bi bi-check-circle-fill"></i> Reconcile &amp; Save Audit
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function switchWhTab(tab) {
+  document.querySelectorAll(".wh-tab-panel").forEach(p => p.style.display = "none");
+  document.querySelectorAll(".wh-tab-btn").forEach(b => {
+    b.style.borderBottomColor = "transparent";
+    b.style.color = "var(--color-text-muted)";
+    b.style.fontWeight = "600";
+  });
+
+  document.getElementById(`tab-${tab}`).style.display = "block";
+  const btn = document.getElementById(`tab-${tab}-btn`);
+  btn.style.borderBottomColor = "var(--color-primary)";
+  btn.style.color = "var(--color-primary)";
+  btn.style.fontWeight = "700";
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  const h = (window.location.hash || "").replace("#", "");
+  if (["inventory", "transfers", "audits"].includes(h)) switchWhTab(h);
+});
+
+function openTransferModal() {
+  document.getElementById("modal-transfer").style.display = "flex";
+  checkStoreCollision();
+}
+function closeTransferModal() {
+  document.getElementById("modal-transfer").style.display = "none";
+}
+
+function openAuditModal() {
+  document.getElementById("modal-audit").style.display = "flex";
+}
+function closeAuditModal() {
+  document.getElementById("modal-audit").style.display = "none";
+}
+
+function checkStoreCollision() {
+  const fromStore = document.getElementById("trf-from-store").value;
+  const toStore = document.getElementById("trf-to-store").value;
+  const alertEl = document.getElementById("trf-collision-alert");
+  const btn = document.getElementById("btn-submit-transfer");
+
+  if (fromStore === toStore) {
+    alertEl.style.display = "block";
+    btn.disabled = true;
+  } else {
+    alertEl.style.display = "none";
+    btn.disabled = false;
+  }
+}
+
+function filterByStore(storeName) {
+  const pills = document.querySelectorAll(".store-filter-pill");
+  pills.forEach(p => {
+    p.style.background = "var(--color-surface)";
+    p.style.color = "var(--color-text)";
+    p.style.borderColor = "var(--color-border)";
+  });
+  event.target.style.background = "var(--color-primary)";
+  event.target.style.color = "#fff";
+  event.target.style.borderColor = "var(--color-primary)";
+
+  const rows = document.querySelectorAll("#wh-inv-table tbody .inv-row");
+  rows.forEach(r => {
+    const s = r.getAttribute("data-store");
+    if (storeName === "ALL" || s === storeName) {
+      r.style.display = "";
+    } else {
+      r.style.display = "none";
+    }
+  });
+}
+</script>
+{% endblock %}

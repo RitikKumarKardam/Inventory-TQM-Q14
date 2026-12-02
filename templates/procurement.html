@@ -1,0 +1,522 @@
+{% extends "base.html" %}
+
+{% block title %}Procurement, Purchase Orders &amp; GRN (M05, M06){% endblock %}
+
+{% block breadcrumbs %}
+  <li><a href="{{ url_for('dashboard') }}">Home</a></li>
+  <li><a href="{{ url_for('stakeholders') }}">Stakeholders (M01-M11)</a></li>
+  <li class="active">Procurement &amp; PO</li>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid" style="padding: 16px 20px 40px;">
+
+  <!-- 1. Header & Actions -->
+  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 14px;">
+    <div>
+      <div style="font-size: 13px; color: var(--color-text-muted); margin-bottom: 4px;">
+        <a href="{{ url_for('dashboard') }}" style="color: var(--color-primary); text-decoration: none;">Home</a>
+        <span style="margin: 0 6px;">/</span>
+        <span>Procurement &amp; SCM</span>
+        <span style="margin: 0 6px;">/</span>
+        <span style="color: var(--color-text); font-weight: 600;">Purchase Orders &amp; GRN (M05, M06)</span>
+      </div>
+      <h1 style="font-size: 24px; font-weight: 800; color: var(--color-text); margin: 0; display: flex; align-items: center; gap: 10px;">
+        <i class="bi bi-cart-check-fill" style="color: var(--color-primary);"></i>
+        <span>Procurement &amp; Goods Receipt Notes (GRN)</span>
+      </h1>
+      <p style="font-size: 13.5px; color: var(--color-text-muted); margin: 4px 0 0;">
+        Vendor purchase orders, PO lifecycle state-machine, and Poka-Yoke Goods Receipt Note (GRN) receiving inspection.
+      </p>
+    </div>
+
+    <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+      <button type="button" class="btn btn-outline" onclick="openGrnModal()" style="display: inline-flex; align-items: center; gap: 8px;">
+        <i class="bi bi-patch-check-fill"></i>
+        <span>Record GRN Inspection</span>
+      </button>
+      <button type="button" class="btn btn-primary" onclick="openPoModal()" style="display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 4px 12px rgba(11, 61, 145, 0.25);">
+        <i class="bi bi-plus-lg"></i>
+        <span>Create Purchase Order</span>
+      </button>
+      <a href="{{ url_for('stakeholders') }}" class="btn btn-outline" style="display: inline-flex; align-items: center; gap: 8px;">
+        <i class="bi bi-diagram-3-fill"></i>
+        <span>Stakeholders Matrix</span>
+      </a>
+    </div>
+  </div>
+
+  <!-- 2. KPI Summary Tiles -->
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px;">
+    <div class="kpi-card kpi-blue">
+      <div class="kpi-content">
+        <div class="kpi-title">Total Purchase Orders</div>
+        <div class="kpi-value">{{ purchase_orders|length }}</div>
+        <div class="kpi-subtext">Active procurement cycles</div>
+      </div>
+      <div class="kpi-icon-box"><i class="bi bi-file-earmark-spreadsheet"></i></div>
+    </div>
+    
+    <div class="kpi-card kpi-cyan">
+      <div class="kpi-content">
+        <div class="kpi-title">GRN Notes Logged</div>
+        <div class="kpi-value">{{ goods_receipt_notes|length }}</div>
+        <div class="kpi-subtext">Verified receiving entries</div>
+      </div>
+      <div class="kpi-icon-box"><i class="bi bi-box-arrow-in-down"></i></div>
+    </div>
+
+    {% set total_received = namespace(val=0) %}
+    {% set total_rejected = namespace(val=0) %}
+    {% for g in goods_receipt_notes %}
+      {% set total_received.val = total_received.val + g.total_received %}
+      {% set total_rejected.val = total_rejected.val + g.total_rejected %}
+    {% endfor %}
+    {% set rej_rate = ((total_rejected.val / (total_received.val or 1)) * 100)|round(1) %}
+
+    <div class="kpi-card {% if rej_rate < 2.0 %}kpi-green{% else %}kpi-yellow{% endif %}">
+      <div class="kpi-content">
+        <div class="kpi-title">Supplier Rejection Rate</div>
+        <div class="kpi-value">{{ rej_rate }}%</div>
+        <div class="kpi-subtext">{{ total_rejected.val }} rejected of {{ total_received.val }} total</div>
+      </div>
+      <div class="kpi-icon-box"><i class="bi bi-shield-check"></i></div>
+    </div>
+
+    {% set po_spend = namespace(val=0) %}
+    {% for po in purchase_orders %}
+      {% set po_spend.val = po_spend.val + po.total_amount %}
+    {% endfor %}
+    <div class="kpi-card kpi-blue">
+      <div class="kpi-content">
+        <div class="kpi-title">Total PO Value (₹)</div>
+        <div class="kpi-value">₹{{ "{:,.0f}".format(po_spend.val) }}</div>
+        <div class="kpi-subtext">Committed procurement spend</div>
+      </div>
+      <div class="kpi-icon-box"><i class="bi bi-currency-rupee"></i></div>
+    </div>
+  </div>
+
+  <!-- 3. Navigation Tabs -->
+  <div class="card">
+    <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-bottom: 1px solid var(--color-border);">
+      <div style="display: flex; gap: 20px; align-items: center;">
+        <button type="button" class="proc-tab-btn active" onclick="switchProcTab('pos')" id="tab-pos-btn" style="background: none; border: none; font-weight: 700; font-size: 14px; padding: 8px 0; border-bottom: 2px solid var(--color-primary); color: var(--color-primary); cursor: pointer;">
+          <i class="bi bi-cart3"></i> Purchase Orders ({{ purchase_orders|length }})
+        </button>
+        <button type="button" class="proc-tab-btn" onclick="switchProcTab('grns')" id="tab-grns-btn" style="background: none; border: none; font-weight: 600; font-size: 14px; padding: 8px 0; border-bottom: 2px solid transparent; color: var(--color-text-muted); cursor: pointer;">
+          <i class="bi bi-clipboard2-check"></i> Goods Receipt Notes (GRN) ({{ goods_receipt_notes|length }})
+        </button>
+      </div>
+      <div style="font-size: 12.5px; color: var(--color-text-muted);">
+        ISO 9001 Clause 8.4 • Control of Externally Provided Processes
+      </div>
+    </div>
+
+    <div class="card-body" style="padding: 0;">
+
+      <!-- TAB 1: PURCHASE ORDERS -->
+      <div id="tab-pos" class="proc-tab-panel" style="display: block;">
+        <div class="table-responsive">
+          <table class="table-amrapali">
+            <thead>
+              <tr>
+                <th>PO Number</th>
+                <th>Supplier</th>
+                <th>Items Ordered</th>
+                <th>Total Value (₹)</th>
+                <th>Status</th>
+                <th>Delivery Due</th>
+                <th>Created By</th>
+                <th>Order Date</th>
+                <th style="text-align: right;">Action &amp; Lifecycle</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for po in purchase_orders %}
+              <tr>
+                <td><code style="font-weight: 700; color: var(--color-primary);">{{ po.po_number }}</code></td>
+                <td>
+                  <strong>{{ po.supplier_name }}</strong>
+                  <div style="font-size: 11px; color: var(--color-text-muted);">{{ po.supplier_phone or po.supplier_email }}</div>
+                </td>
+                <td>
+                  <span class="badge badge-info">{{ po.item_count }} Line Item(s)</span>
+                  <div style="font-size: 11.5px; color: var(--color-text-muted); margin-top: 2px;">
+                    {{ po.total_received_qty }} / {{ po.total_ordered_qty }} units received
+                  </div>
+                </td>
+                <td><strong style="color: var(--color-text); font-size: 13.5px;">₹{{ "{:,.2f}".format(po.total_amount) }}</strong></td>
+                <td>
+                  <span class="badge {% if po.status == 'Received' %}badge-success{% elif po.status == 'Approved' %}badge-primary{% elif po.status == 'Dispatched' %}badge-info{% elif po.status == 'Cancelled' %}badge-danger{% else %}badge-warning{% endif %}">
+                    {{ po.status }}
+                  </span>
+                </td>
+                <td style="font-size: 12px;">{{ po.delivery_due or 'Immediate' }}</td>
+                <td style="font-size: 12px; color: var(--color-text-muted);">{{ po.created_by }}</td>
+                <td style="font-size: 12px; color: var(--color-text-muted);">{{ po.created_at[:10] }}</td>
+                <td style="text-align: right; white-space: nowrap;">
+                  {% if po.status == 'Approved' %}
+                    <form action="{{ url_for('procurement_update_po_status', po_id=po.id) }}" method="POST" style="display: inline-block;">
+                      <input type="hidden" name="status" value="Dispatched">
+                      <button type="submit" class="btn btn-outline btn-sm" title="Mark vendor dispatched">
+                        <i class="bi bi-truck"></i> Dispatched
+                      </button>
+                    </form>
+                    <button type="button" class="btn btn-primary btn-sm" onclick="openGrnForPo({{ po.id }}, {{ po.supplier_id }}, '{{ po.po_number }}')">
+                      <i class="bi bi-box-arrow-in-down"></i> Inward GRN
+                    </button>
+                  {% elif po.status == 'Dispatched' %}
+                    <button type="button" class="btn btn-success btn-sm" onclick="openGrnForPo({{ po.id }}, {{ po.supplier_id }}, '{{ po.po_number }}')">
+                      <i class="bi bi-check-lg"></i> Receive GRN
+                    </button>
+                  {% elif po.status == 'Received' %}
+                    <span style="font-size: 12px; color: var(--color-success); font-weight: 600;">
+                      <i class="bi bi-check-all"></i> Completed
+                    </span>
+                  {% endif %}
+                </td>
+              </tr>
+              {% else %}
+              <tr>
+                <td colspan="9" style="text-align: center; padding: 24px; color: var(--color-text-muted);">No purchase orders found.</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB 2: GOODS RECEIPT NOTES (GRN) -->
+      <div id="tab-grns" class="proc-tab-panel" style="display: none;">
+        <div class="table-responsive">
+          <table class="table-amrapali">
+            <thead>
+              <tr>
+                <th>GRN Number</th>
+                <th>PO Reference</th>
+                <th>Supplier</th>
+                <th>Destination Store</th>
+                <th>Vendor Invoice</th>
+                <th>Received</th>
+                <th>Accepted</th>
+                <th>Rejected</th>
+                <th>Quality Status</th>
+                <th>Date &amp; Inspector</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for g in goods_receipt_notes %}
+              <tr>
+                <td><code style="font-weight: 700; color: var(--color-primary);">{{ g.grn_number }}</code></td>
+                <td>
+                  {% if g.po_number %}
+                    <code style="color: var(--color-text-muted);">{{ g.po_number }}</code>
+                  {% else %}
+                    <span style="font-size: 11px; color: var(--color-text-muted);">Direct Supply</span>
+                  {% endif %}
+                </td>
+                <td><strong>{{ g.supplier_name }}</strong></td>
+                <td>{{ g.store_name or 'Main Campus Warehouse' }}</td>
+                <td><code style="color: var(--color-text);">{{ g.invoice_no }}</code></td>
+                <td><strong>{{ g.total_received }} units</strong></td>
+                <td>
+                  <span class="badge badge-success">
+                    <i class="bi bi-check-circle"></i> {{ g.total_accepted }} units
+                  </span>
+                </td>
+                <td>
+                  {% if g.total_rejected > 0 %}
+                    <span class="badge badge-danger">
+                      <i class="bi bi-x-circle"></i> {{ g.total_rejected }} units
+                    </span>
+                  {% else %}
+                    <span style="color: var(--color-text-muted); font-size: 12px;">0 units</span>
+                  {% endif %}
+                </td>
+                <td>
+                  <span class="badge {% if g.inspection_status == 'PASSED' %}badge-success{% elif g.inspection_status == 'PARTIAL' %}badge-warning{% else %}badge-danger{% endif %}">
+                    {{ g.inspection_status }}
+                  </span>
+                  {% if g.remarks %}<div style="font-size: 11px; color: var(--color-text-muted); margin-top: 2px;">{{ g.remarks }}</div>{% endif %}
+                </td>
+                <td style="font-size: 12px; color: var(--color-text-muted);">
+                  <div>{{ (g.created_at or '')[:16] }}</div>
+                  <div>By: <strong>{{ g.received_by }}</strong></div>
+                </td>
+              </tr>
+              {% else %}
+              <tr>
+                <td colspan="10" style="text-align: center; padding: 24px; color: var(--color-text-muted);">No GRN records inwarded.</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+</div>
+
+<!-- ====================================================================
+     MODAL 1: CREATE PURCHASE ORDER
+     ==================================================================== -->
+<div class="modal-backdrop" id="modal-po" style="display: none;">
+  <div class="modal-dialog" style="max-width: 620px;">
+    <div class="modal-header">
+      <h3 class="modal-title"><i class="bi bi-cart-plus-fill"></i> Create Vendor Purchase Order (M06)</h3>
+      <button type="button" class="modal-close" onclick="closePoModal()"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <form action="{{ url_for('procurement_create_po') }}" method="POST">
+      <div class="modal-body" style="padding: 20px;">
+        
+        <div style="display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 12px; margin-bottom: 14px;">
+          <div class="form-group">
+            <label style="font-size: 12.5px; font-weight: 700; margin-bottom: 4px; display: block;">Supplier / Vendor *</label>
+            <select name="supplier_id" class="form-control" required>
+              <option value="">-- Select Approved Vendor --</option>
+              {% for s in suppliers %}
+              <option value="{{ s.id }}">{{ s.name }} ({{ s.address or 'Vendor' }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label style="font-size: 12.5px; font-weight: 700; margin-bottom: 4px; display: block;">Delivery Due Date</label>
+            <input type="date" name="delivery_due" class="form-control">
+          </div>
+        </div>
+
+        <div style="font-weight: 700; font-size: 13px; margin-bottom: 8px; color: var(--color-text); display: flex; justify-content: space-between; align-items: center;">
+          <span>Order Line Items</span>
+          <button type="button" class="btn btn-outline btn-sm" onclick="addPoRow()" style="font-size: 11.5px; padding: 2px 8px;">
+            <i class="bi bi-plus"></i> Add Item
+          </button>
+        </div>
+
+        <div id="po-items-container">
+          <div class="po-item-row" style="display: grid; grid-template-columns: 1.5fr 0.7fr 0.8fr 35px; gap: 8px; margin-bottom: 8px; align-items: center;">
+            <select name="item_product_id[]" class="form-control" required onchange="autoFillPrice(this)">
+              <option value="">-- Select Product --</option>
+              {% for p in products %}
+              <option value="{{ p.id }}" data-price="{{ p.price }}">{{ p.sku }} - {{ p.name }}</option>
+              {% endfor %}
+            </select>
+            <input type="number" name="item_quantity[]" class="form-control" placeholder="Qty" min="1" value="10" required oninput="calcPoTotal()">
+            <input type="number" name="item_price[]" class="form-control" placeholder="Rate (₹)" step="any" required oninput="calcPoTotal()">
+            <button type="button" class="btn btn-outline btn-sm" style="color: var(--color-danger); border-color: var(--color-danger);" onclick="removePoRow(this)"><i class="bi bi-trash"></i></button>
+          </div>
+        </div>
+
+        <div style="background: var(--color-surface-alt); border-radius: var(--radius-sm); padding: 10px 14px; margin-top: 14px; display: flex; justify-content: space-between; align-items: center;">
+          <span style="font-weight: 700; color: var(--color-text-muted);">Estimated Total Amount:</span>
+          <span style="font-size: 17px; font-weight: 800; color: var(--color-primary);" id="po-total-preview">₹0.00</span>
+        </div>
+
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="closePoModal()">Cancel</button>
+        <button type="submit" class="btn btn-primary">
+          <i class="bi bi-send-check-fill"></i> Generate Purchase Order
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ====================================================================
+     MODAL 2: RECORD GOODS RECEIPT NOTE (GRN) INSPECTION
+     ==================================================================== -->
+<div class="modal-backdrop" id="modal-grn" style="display: none;">
+  <div class="modal-dialog" style="max-width: 540px;">
+    <div class="modal-header">
+      <h3 class="modal-title"><i class="bi bi-patch-check-fill"></i> Goods Receipt Note (GRN) Inward</h3>
+      <button type="button" class="modal-close" onclick="closeGrnModal()"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <form action="{{ url_for('procurement_create_grn') }}" method="POST">
+      <div class="modal-body" style="padding: 20px;">
+        
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+          <div class="form-group">
+            <label style="font-size: 12px; font-weight: 700; margin-bottom: 4px; display: block;">Linked Purchase Order</label>
+            <select name="po_id" id="grn-po-id" class="form-control">
+              <option value="">-- Direct Delivery (No PO) --</option>
+              {% for po in purchase_orders %}
+              <option value="{{ po.id }}">{{ po.po_number }} - {{ po.supplier_name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label style="font-size: 12px; font-weight: 700; margin-bottom: 4px; display: block;">Supplier *</label>
+            <select name="supplier_id" id="grn-supplier-id" class="form-control" required>
+              <option value="">-- Select Vendor --</option>
+              {% for s in suppliers %}
+              <option value="{{ s.id }}">{{ s.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 12px; margin-bottom: 12px;">
+          <div class="form-group">
+            <label style="font-size: 12px; font-weight: 700; margin-bottom: 4px; display: block;">Destination Store / Warehouse *</label>
+            <select name="store_id" class="form-control" required>
+              {% for st in stores %}
+              <option value="{{ st.id }}">{{ st.name }} ({{ st.location or st.code }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label style="font-size: 12px; font-weight: 700; margin-bottom: 4px; display: block;">Vendor Challan / Bill No *</label>
+            <input type="text" name="invoice_no" class="form-control" required placeholder="e.g. VEN-98214">
+          </div>
+        </div>
+
+        <div class="form-group" style="margin-bottom: 12px;">
+          <label style="font-size: 12px; font-weight: 700; margin-bottom: 4px; display: block;">Product Received *</label>
+          <select name="product_id" class="form-control" required>
+            <option value="">-- Select Product Item --</option>
+            {% for p in products %}
+            <option value="{{ p.id }}">{{ p.sku }} - {{ p.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <!-- Poka-Yoke Acceptance Row -->
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 12px;">
+          <div class="form-group">
+            <label style="font-size: 11.5px; font-weight: 700; margin-bottom: 4px; display: block;">Total Received *</label>
+            <input type="number" name="total_received" id="grn-total" class="form-control" min="1" value="50" required oninput="validateGrnMath()">
+          </div>
+          <div class="form-group">
+            <label style="font-size: 11.5px; font-weight: 700; margin-bottom: 4px; display: block; color: var(--color-success);">Total Accepted *</label>
+            <input type="number" name="total_accepted" id="grn-accepted" class="form-control" min="0" value="50" required oninput="validateGrnMath()">
+          </div>
+          <div class="form-group">
+            <label style="font-size: 11.5px; font-weight: 700; margin-bottom: 4px; display: block; color: var(--color-danger);">Total Rejected *</label>
+            <input type="number" name="total_rejected" id="grn-rejected" class="form-control" min="0" value="0" required oninput="validateGrnMath()">
+          </div>
+        </div>
+
+        <div id="grn-math-alert" style="display: none; padding: 6px 10px; border-radius: 4px; font-size: 11.5px; margin-bottom: 12px;"></div>
+
+        <div class="form-group">
+          <label style="font-size: 12px; font-weight: 700; margin-bottom: 4px; display: block;">Quality Inspection Remarks &amp; Batch Number</label>
+          <textarea name="remarks" class="form-control" rows="2" placeholder="Inspection checklist observations, defect notes if any..."></textarea>
+        </div>
+
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="closeGrnModal()">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="btn-submit-grn">
+          <i class="bi bi-patch-check"></i> Authorize &amp; Inward GRN
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function switchProcTab(tab) {
+  document.querySelectorAll(".proc-tab-panel").forEach(p => p.style.display = "none");
+  document.querySelectorAll(".proc-tab-btn").forEach(b => {
+    b.style.borderBottomColor = "transparent";
+    b.style.color = "var(--color-text-muted)";
+    b.style.fontWeight = "600";
+  });
+
+  document.getElementById(`tab-${tab}`).style.display = "block";
+  const btn = document.getElementById(`tab-${tab}-btn`);
+  btn.style.borderBottomColor = "var(--color-primary)";
+  btn.style.color = "var(--color-primary)";
+  btn.style.fontWeight = "700";
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  const h = (window.location.hash || "").replace("#", "");
+  if (h === "grn" || h === "grns") switchProcTab("grns");
+});
+
+function openPoModal() {
+  document.getElementById("modal-po").style.display = "flex";
+}
+function closePoModal() {
+  document.getElementById("modal-po").style.display = "none";
+}
+
+function openGrnModal() {
+  document.getElementById("modal-grn").style.display = "flex";
+}
+function closeGrnModal() {
+  document.getElementById("modal-grn").style.display = "none";
+}
+
+function openGrnForPo(poId, supplierId, poNum) {
+  openGrnModal();
+  document.getElementById("grn-po-id").value = poId;
+  document.getElementById("grn-supplier-id").value = supplierId;
+}
+
+function autoFillPrice(selectEl) {
+  const opt = selectEl.options[selectEl.selectedIndex];
+  const price = opt.getAttribute("data-price") || 0;
+  const row = selectEl.closest(".po-item-row");
+  const priceInput = row.querySelector('input[name="item_price[]"]');
+  if (priceInput) priceInput.value = price;
+  calcPoTotal();
+}
+
+function addPoRow() {
+  const container = document.getElementById("po-items-container");
+  const firstRow = container.querySelector(".po-item-row");
+  const clone = firstRow.cloneNode(true);
+  clone.querySelector('select').selectedIndex = 0;
+  clone.querySelector('input[name="item_quantity[]"]').value = "10";
+  clone.querySelector('input[name="item_price[]"]').value = "";
+  container.appendChild(clone);
+  calcPoTotal();
+}
+
+function removePoRow(btn) {
+  const rows = document.querySelectorAll(".po-item-row");
+  if (rows.length > 1) {
+    btn.closest(".po-item-row").remove();
+    calcPoTotal();
+  }
+}
+
+function calcPoTotal() {
+  let total = 0;
+  document.querySelectorAll(".po-item-row").forEach(row => {
+    const qty = parseFloat(row.querySelector('input[name="item_quantity[]"]').value) || 0;
+    const price = parseFloat(row.querySelector('input[name="item_price[]"]').value) || 0;
+    total += (qty * price);
+  });
+  document.getElementById("po-total-preview").textContent = `₹${total.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+}
+
+function validateGrnMath() {
+  const tot = parseInt(document.getElementById("grn-total").value) || 0;
+  const acc = parseInt(document.getElementById("grn-accepted").value) || 0;
+  const rej = parseInt(document.getElementById("grn-rejected").value) || 0;
+  const alertEl = document.getElementById("grn-math-alert");
+  const btn = document.getElementById("btn-submit-grn");
+
+  alertEl.style.display = "block";
+  if (acc + rej === tot) {
+    alertEl.style.background = "var(--color-success-bg)";
+    alertEl.style.color = "#166534";
+    alertEl.innerHTML = '<i class="bi bi-check-circle-fill"></i> Poka-Yoke Valid: Accepted (' + acc + ') + Rejected (' + rej + ') == Total (' + tot + ')';
+    btn.disabled = false;
+  } else {
+    alertEl.style.background = "var(--color-danger-bg)";
+    alertEl.style.color = "#991b1b";
+    alertEl.innerHTML = '<i class="bi bi-exclamation-triangle-fill"></i> Poka-Yoke Violation: Accepted (' + acc + ') + Rejected (' + rej + ') != Total (' + tot + ')';
+    btn.disabled = true;
+  }
+}
+</script>
+{% endblock %}

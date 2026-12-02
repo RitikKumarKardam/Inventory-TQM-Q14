@@ -42,6 +42,9 @@
   <button type="button" class="tqm-tab-btn" data-target="tab-ctq">
     <i class="bi bi-diagram-2-fill"></i> 5. CTQ Tree &amp; SIPOC
   </button>
+  <button type="button" class="tqm-tab-btn" data-target="tab-complaints">
+    <i class="bi bi-megaphone-fill"></i> 6. Complaints &amp; CAPA (M10)
+  </button>
 </div>
 
 <!-- ====================================================================
@@ -446,6 +449,83 @@
 </div>
 
 <!-- ====================================================================
+     TAB 6: CUSTOMER COMPLAINTS & CAPA REGISTER (M10 - FR-19)
+     ==================================================================== -->
+<div class="tqm-tab-pane" id="tab-complaints">
+  <div class="card">
+    <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+      <div>
+        <h3 class="card-title"><i class="bi bi-megaphone-fill" style="color: var(--color-danger);"></i> Customer Complaint &amp; CAPA Corrective Action Register (FR-19)</h3>
+        <div style="font-size: 12px; color: var(--color-text-muted);">Poka-Yoke Control: Mandatory Root Cause &amp; Corrective Action required before resolving or closing any complaint.</div>
+      </div>
+      <button type="button" class="btn btn-primary btn-sm" data-open-modal="modal-add-complaint">
+        <i class="bi bi-plus-circle"></i> Log Quality Complaint
+      </button>
+    </div>
+    <div class="card-body" style="padding: 0;">
+      <div class="table-responsive">
+        <table class="table-amrapali">
+          <thead>
+            <tr>
+              <th>Complaint No</th>
+              <th>Customer</th>
+              <th>Issue Type &amp; Description</th>
+              <th>Severity</th>
+              <th>Root Cause &amp; CAPA</th>
+              <th>Assigned To</th>
+              <th>Status</th>
+              <th style="text-align: right;">CAPA Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for comp in complaints %}
+            <tr>
+              <td><code style="font-weight: 700; color: var(--color-primary);">{{ comp.complaint_no }}</code></td>
+              <td>
+                <strong>{{ comp.customer_name }}</strong>
+                <div style="font-size: 11px; color: var(--color-text-muted);">{{ comp.contact or '-' }}</div>
+              </td>
+              <td>
+                <strong>{{ comp.issue_type }}</strong>
+                <div style="font-size: 12px; color: var(--color-text-muted); max-width: 240px;">{{ comp.description }}</div>
+              </td>
+              <td>
+                <span class="badge {% if comp.severity in ('Critical', 'High') %}badge-danger{% elif comp.severity == 'Medium' %}badge-warning{% else %}badge-info{% endif %}">
+                  {{ comp.severity }}
+                </span>
+              </td>
+              <td style="font-size: 12px; max-width: 240px;">
+                {% if comp.root_cause %}
+                  <div><strong>Root Cause:</strong> {{ comp.root_cause }}</div>
+                  <div style="color: var(--color-success);"><strong>CAPA:</strong> {{ comp.corrective_action }}</div>
+                {% else %}
+                  <span style="color: var(--color-text-muted);">Pending RCA</span>
+                {% endif %}
+              </td>
+              <td style="font-size: 12px;">{{ comp.assigned_to }}</td>
+              <td>
+                <span class="badge {% if comp.status in ('Resolved', 'Closed') %}badge-success{% elif comp.status == 'Action_Taken' %}badge-info{% else %}badge-warning{% endif %}">
+                  {{ comp.status }}
+                </span>
+              </td>
+              <td style="text-align: right;">
+                <button type="button" class="btn btn-outline btn-sm"
+                        onclick="openCapaModal({{ comp.id }}, '{{ comp.complaint_no }}', '{{ (comp.root_cause or '')|replace("'", "\\'") }}', '{{ (comp.corrective_action or '')|replace("'", "\\'") }}', '{{ comp.status }}')">
+                  <i class="bi bi-wrench-adjustable"></i> Update CAPA
+                </button>
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="8" style="text-align: center; padding: 24px;">No complaints logged.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ====================================================================
      MODAL: ADD FMEA ITEM
      ==================================================================== -->
 <div class="modal-backdrop" id="modal-add-fmea">
@@ -594,8 +674,121 @@
 </div>
 {% endblock %}
 
+<!-- ====================================================================
+     MODAL: LOG COMPLAINT (M10)
+     ==================================================================== -->
+<div class="modal-backdrop" id="modal-add-complaint">
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <h3 class="modal-title"><i class="bi bi-megaphone-fill" style="color: var(--color-danger);"></i> Log Customer / Quality Complaint (FR-19)</h3>
+      <button type="button" class="modal-close" aria-label="Close dialog"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <form action="{{ url_for('add_complaint') }}" method="POST">
+      <div class="modal-body">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+          <div class="form-group">
+            <label class="form-label">Customer / Department *</label>
+            <input type="text" name="customer_name" class="form-control" required placeholder="e.g. Rajesh Sharma">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Contact Info</label>
+            <input type="text" name="contact" class="form-control" placeholder="Phone or email">
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+          <div class="form-group">
+            <label class="form-label">Issue Type *</label>
+            <select name="issue_type" class="form-control">
+              <option value="Damaged Product">Damaged Product</option>
+              <option value="Billing Discrepancy">Billing Discrepancy</option>
+              <option value="Delivery Delay">Delivery Delay</option>
+              <option value="Wrong Item Supplied">Wrong Item Supplied</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Severity *</label>
+            <select name="severity" class="form-control">
+              <option value="Low">Low</option>
+              <option value="Medium" selected>Medium</option>
+              <option value="High">High</option>
+              <option value="Critical">Critical</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Assigned Owner</label>
+          <input type="text" name="assigned_to" class="form-control" value="Quality Manager">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Complaint Description *</label>
+          <textarea name="description" class="form-control" rows="2" required placeholder="Describe the issue observed..."></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline btn-modal-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary"><i class="bi bi-save"></i> Log Complaint</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ====================================================================
+     MODAL: UPDATE CAPA & RESOLVE COMPLAINT (M10)
+     ==================================================================== -->
+<div class="modal-backdrop" id="modal-update-capa" style="display: none;">
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <h3 class="modal-title"><i class="bi bi-wrench-adjustable-circle-fill" style="color: var(--color-primary);"></i> Corrective Action (CAPA) Closure - <span id="capa-comp-no"></span></h3>
+      <button type="button" class="modal-close" onclick="closeCapaModal()"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <form id="capa-update-form" action="" method="POST">
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label">Root Cause Analysis (RCA) *</label>
+          <textarea id="capa-root-cause" name="root_cause" class="form-control" rows="2" required placeholder="Mandatory root cause before resolution..."></textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Corrective &amp; Preventive Action (CAPA) *</label>
+          <textarea id="capa-action-text" name="corrective_action" class="form-control" rows="2" required placeholder="Mandatory corrective action taken to prevent recurrence..."></textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Status *</label>
+          <select id="capa-status" name="status" class="form-control">
+            <option value="Under_Investigation">Under Investigation</option>
+            <option value="Action_Taken">Action Taken</option>
+            <option value="Resolved">Resolved (Verified)</option>
+            <option value="Closed">Closed</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="closeCapaModal()">Cancel</button>
+        <button type="submit" class="btn btn-success"><i class="bi bi-check-circle-fill"></i> Save CAPA</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 {% block scripts %}
 <script>
   window.PARETO_DATA = {{ pareto_data.defect_items | tojson }};
+  function openCapaModal(id, compNo, rca, capa, status) {
+    document.getElementById('capa-comp-no').textContent = compNo;
+    document.getElementById('capa-update-form').action = `/tqm/complaint/${id}/capa`;
+    document.getElementById('capa-root-cause').value = rca || '';
+    document.getElementById('capa-action-text').value = capa || '';
+    document.getElementById('capa-status').value = status === 'Open' ? 'Resolved' : status;
+    document.getElementById('modal-update-capa').style.display = 'flex';
+  }
+  function closeCapaModal() {
+    document.getElementById('modal-update-capa').style.display = 'none';
+  }
+  window.addEventListener('DOMContentLoaded', () => {
+    const h = (window.location.hash || '').replace('#', '');
+    if (h) {
+      const btn = document.querySelector(`.tqm-tab-btn[data-target="${h}"]`);
+      if (btn) btn.click();
+    }
+  });
 </script>
 {% endblock %}

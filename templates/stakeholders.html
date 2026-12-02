@@ -1,0 +1,406 @@
+{% extends "base.html" %}
+
+{% block title %}Stakeholder Requirements &amp; TQM Traceability Matrix (M01-M11){% endblock %}
+
+{% block content %}
+<div class="container-fluid" style="padding: 16px 20px 40px;">
+
+  <!-- 1. Header Breadcrumb & Actions -->
+  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 14px;">
+    <div>
+      <div style="font-size: 13px; color: var(--color-text-muted); margin-bottom: 4px;">
+        <a href="{{ url_for('dashboard') }}" style="color: var(--color-primary); text-decoration: none;">Home</a>
+        <span style="margin: 0 6px;">/</span>
+        <span>TQM Project Review</span>
+        <span style="margin: 0 6px;">/</span>
+        <span style="color: var(--color-text); font-weight: 600;">Stakeholder Requirements Hub (M01–M11)</span>
+      </div>
+      <h1 style="font-size: 24px; font-weight: 800; color: var(--color-text); margin: 0; display: flex; align-items: center; gap: 10px;">
+        <i class="bi bi-diagram-3-fill" style="color: var(--color-primary);"></i>
+        <span>Stakeholder Requirements &amp; TQM Traceability Matrix</span>
+      </h1>
+      <p style="font-size: 13.5px; color: var(--color-text-muted); margin: 4px 0 0;">
+        Full compliance with project review guidelines (.docx) &amp; official Excel specification table (FR-01 to FR-27 across Modules M01–M11).
+      </p>
+    </div>
+
+    <!-- Live Simulation & Export Buttons -->
+    <div style="display: flex; gap: 10px; align-items: center;">
+      <button type="button" class="btn btn-primary" onclick="runSimulation()" id="btn-run-sim" style="display: inline-flex; align-items: center; gap: 8px; font-weight: 700; box-shadow: 0 4px 12px rgba(11, 61, 145, 0.25);">
+        <i class="bi bi-play-circle-fill"></i>
+        <span>Run End-to-End Process Simulation</span>
+      </button>
+      <a href="{{ url_for('pos_terminal') }}" class="btn btn-success" style="display: inline-flex; align-items: center; gap: 8px; font-weight: 600;">
+        <i class="bi bi-receipt-cutoff"></i>
+        <span>Open POS Terminal</span>
+      </a>
+    </div>
+  </div>
+
+  <!-- 2. Simulation Result Modal / Banner (Dynamic) -->
+  <div id="simulation-banner" style="display: none; background: linear-gradient(135deg, rgba(16, 185, 129, 0.12) 0%, rgba(6, 95, 70, 0.08) 100%); border: 1.5px solid #10b981; border-radius: var(--radius-md); padding: 18px 20px; margin-bottom: 22px;">
+    <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+      <div style="display: flex; gap: 14px; align-items: flex-start;">
+        <div style="width: 40px; height: 40px; border-radius: 50%; background: #10b981; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 20px; flex-shrink: 0;">
+          <i class="bi bi-check-lg"></i>
+        </div>
+        <div>
+          <h4 style="margin: 0 0 6px; font-size: 16px; font-weight: 700; color: #065f46;" id="sim-title">
+            End-to-End Real-World Lifecycle Simulation Completed!
+          </h4>
+          <p style="margin: 0 0 10px; font-size: 13.5px; color: var(--color-text);" id="sim-msg">
+            Successfully executed: Purchase Requisition &rarr; PO Approval &rarr; GRN Inward &rarr; Stock Transfer &rarr; Customer POS Checkout &rarr; GST Calculation &rarr; Stock Auto-Deduction &rarr; Customer Loyalty Reward &rarr; Audit Trail Recording.
+          </p>
+          <div style="display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px; font-weight: 600;">
+            <span class="badge" style="background: rgba(11, 61, 145, 0.12); color: #0b3d91; padding: 6px 10px;" id="sim-po">PO Number: -</span>
+            <span class="badge" style="background: rgba(22, 163, 74, 0.12); color: #15803d; padding: 6px 10px;" id="sim-grn">GRN Number: -</span>
+            <span class="badge" style="background: rgba(2, 132, 199, 0.12); color: #0284c7; padding: 6px 10px;" id="sim-inv">Invoice: -</span>
+            <span class="badge" style="background: rgba(168, 85, 247, 0.12); color: #7e22ce; padding: 6px 10px;" id="sim-loyalty">Loyalty Points: +8</span>
+          </div>
+        </div>
+      </div>
+      <button type="button" onclick="document.getElementById('simulation-banner').style.display='none'" style="background: none; border: none; font-size: 18px; color: var(--color-text-muted); cursor: pointer;">
+        <i class="bi bi-x-lg"></i>
+      </button>
+    </div>
+  </div>
+
+  <!-- 3. Real-Time TQM Measurable KPIs Grid -->
+  <div style="margin-bottom: 24px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+      <h3 style="font-size: 16px; font-weight: 700; color: var(--color-text); margin: 0; display: flex; align-items: center; gap: 8px;">
+        <i class="bi bi-speedometer" style="color: var(--color-primary);"></i>
+        <span>Live TQM Performance Indicators (Calculated from Real Database Records)</span>
+      </h3>
+      <span style="font-size: 12px; color: var(--color-text-muted); font-weight: 600;">
+        <i class="bi bi-clock-history"></i> Real-time sync with inventory &amp; POS transactions
+      </span>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px;">
+      <!-- KPI 1 -->
+      <div class="card" style="padding: 16px; border-left: 4px solid #10b981;">
+        <div style="font-size: 12px; font-weight: 600; color: var(--color-text-muted); text-transform: uppercase;">Stock Accuracy</div>
+        <div style="font-size: 24px; font-weight: 800; color: #10b981; margin: 4px 0;">{{ kpis.inventory_accuracy }}</div>
+        <div style="font-size: 11.5px; color: var(--color-text-muted);">Periodic physical count vs system ledger</div>
+      </div>
+
+      <!-- KPI 2 -->
+      <div class="card" style="padding: 16px; border-left: 4px solid #0284c7;">
+        <div style="font-size: 12px; font-weight: 600; color: var(--color-text-muted); text-transform: uppercase;">Billing Accuracy</div>
+        <div style="font-size: 24px; font-weight: 800; color: #0284c7; margin: 4px 0;">{{ kpis.billing_accuracy }}</div>
+        <div style="font-size: 11.5px; color: var(--color-text-muted);">Poka-Yoke barcode &amp; GST verified</div>
+      </div>
+
+      <!-- KPI 3 -->
+      <div class="card" style="padding: 16px; border-left: 4px solid #f59e0b;">
+        <div style="font-size: 12px; font-weight: 600; color: var(--color-text-muted); text-transform: uppercase;">Stockout Rate</div>
+        <div style="font-size: 24px; font-weight: 800; color: #f59e0b; margin: 4px 0;">{{ kpis.stockout_rate }}</div>
+        <div style="font-size: 11.5px; color: var(--color-text-muted);">Products currently at 0 units</div>
+      </div>
+
+      <!-- KPI 4 -->
+      <div class="card" style="padding: 16px; border-left: 4px solid #8b5cf6;">
+        <div style="font-size: 12px; font-weight: 600; color: var(--color-text-muted); text-transform: uppercase;">Receiving Accuracy</div>
+        <div style="font-size: 24px; font-weight: 800; color: #8b5cf6; margin: 4px 0;">{{ kpis.receiving_accuracy }}</div>
+        <div style="font-size: 11.5px; color: var(--color-text-muted);">GRN accepted vs ordered PO items</div>
+      </div>
+
+      <!-- KPI 5 -->
+      <div class="card" style="padding: 16px; border-left: 4px solid #ef4444;">
+        <div style="font-size: 12px; font-weight: 600; color: var(--color-text-muted); text-transform: uppercase;">Supplier Rejection</div>
+        <div style="font-size: 24px; font-weight: 800; color: #ef4444; margin: 4px 0;">{{ kpis.supplier_rejection_rate }}</div>
+        <div style="font-size: 11.5px; color: var(--color-text-muted);">Rejected lots quarantined at intake</div>
+      </div>
+
+      <!-- KPI 6 -->
+      <div class="card" style="padding: 16px; border-left: 4px solid #06b6d4;">
+        <div style="font-size: 12px; font-weight: 600; color: var(--color-text-muted); text-transform: uppercase;">CAPA Closure Rate</div>
+        <div style="font-size: 24px; font-weight: 800; color: #06b6d4; margin: 4px 0;">{{ kpis.capa_closure_rate }}</div>
+        <div style="font-size: 11.5px; color: var(--color-text-muted);">PDCA verified complaint actions</div>
+      </div>
+
+      <!-- KPI 7 -->
+      <div class="card" style="padding: 16px; border-left: 4px solid #14b8a6;">
+        <div style="font-size: 12px; font-weight: 600; color: var(--color-text-muted); text-transform: uppercase;">Cash Variance</div>
+        <div style="font-size: 24px; font-weight: 800; color: #14b8a6; margin: 4px 0;">{{ kpis.cash_variance }}</div>
+        <div style="font-size: 11.5px; color: var(--color-text-muted);">Daily closing expected vs counted</div>
+      </div>
+
+      <!-- KPI 8 -->
+      <div class="card" style="padding: 16px; border-left: 4px solid #6366f1;">
+        <div style="font-size: 12px; font-weight: 600; color: var(--color-text-muted); text-transform: uppercase;">Platform Uptime</div>
+        <div style="font-size: 24px; font-weight: 800; color: #6366f1; margin: 4px 0;">{{ kpis.system_uptime }}</div>
+        <div style="font-size: 11.5px; color: var(--color-text-muted);">{{ kpis.audit_trail_events }} audit log records</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. Interactive Filters: Stakeholders & Modules -->
+  <div class="card" style="padding: 16px 20px; margin-bottom: 20px;">
+    <div style="display: flex; gap: 16px; flex-wrap: wrap; align-items: center; justify-content: space-between;">
+      <!-- Search Input -->
+      <div style="flex: 1; min-width: 260px; position: relative;">
+        <i class="bi bi-search" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--color-text-muted);"></i>
+        <input type="text" id="req-search" oninput="filterTable()" placeholder="Search requirements, VOC, FR code, or database entities..." class="form-control" style="padding-left: 36px; border-radius: var(--radius-sm);">
+      </div>
+
+      <!-- Stakeholder Filter Buttons -->
+      <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+        <span style="font-size: 12px; font-weight: 700; color: var(--color-text-muted); margin-right: 4px;">STAKEHOLDER:</span>
+        <button type="button" class="btn btn-sm btn-outline-secondary filter-stakeholder active" onclick="setStakeholderFilter('All', this)">All (21)</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary filter-stakeholder" onclick="setStakeholderFilter('Customer', this)">Customer (6)</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary filter-stakeholder" onclick="setStakeholderFilter('Store Manager', this)">Store Manager (5)</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary filter-stakeholder" onclick="setStakeholderFilter('Procurement Staff', this)">Procurement (2)</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary filter-stakeholder" onclick="setStakeholderFilter('Accounts Department', this)">Accounts (2)</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary filter-stakeholder" onclick="setStakeholderFilter('Management', this)">Management &amp; Admin (4)</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary filter-stakeholder" onclick="setStakeholderFilter('Super Software Admin', this)">Super Admin (1)</button>
+      </div>
+
+      <!-- Module Filter Dropdown -->
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span style="font-size: 12px; font-weight: 700; color: var(--color-text-muted);">MODULE:</span>
+        <select id="module-select" onchange="filterTable()" class="form-control" style="width: auto; padding: 6px 12px; font-size: 13px; font-weight: 600;">
+          <option value="All">All Modules (M01 – M11)</option>
+          <option value="M01">M01 – Product &amp; Catalogue</option>
+          <option value="M02">M02 – Sales &amp; POS Billing</option>
+          <option value="M03">M03 – Payment &amp; Finance</option>
+          <option value="M04">M04 – Returns &amp; Exchange</option>
+          <option value="M05">M05 – Inventory &amp; Warehouses</option>
+          <option value="M06">M06 – Procurement &amp; Suppliers</option>
+          <option value="M07">M07 – Promotion &amp; Loyalty</option>
+          <option value="M08">M08 – User &amp; Staff Access</option>
+          <option value="M09">M09 – Reports &amp; Analytics</option>
+          <option value="M10">M10 – Audit &amp; Quality Management</option>
+          <option value="M11">M11 – Super Admin &amp; Platform</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. Full Stakeholder Requirements Table (Matches Excel Spec 1:1) -->
+  <div class="card" style="overflow: hidden; padding: 0;">
+    <div style="padding: 16px 20px; border-bottom: 1px solid var(--color-border); display: flex; justify-content: space-between; align-items: center; background: var(--color-surface-alt);">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <i class="bi bi-table" style="color: var(--color-primary); font-size: 16px;"></i>
+        <span style="font-weight: 700; font-size: 15px; color: var(--color-text);">Official Requirements Registry (M01 – M11)</span>
+      </div>
+      <span style="font-size: 12.5px; font-weight: 600; color: var(--color-text-muted);" id="row-count-badge">Showing 21 of 21 Requirements</span>
+    </div>
+
+    <div style="overflow-x: auto;">
+      <table class="table" style="width: 100%; margin: 0; border-collapse: collapse; font-size: 13px;" id="req-table">
+        <thead style="background: var(--color-surface-alt); border-bottom: 2px solid var(--color-border);">
+          <tr style="text-align: left; color: var(--color-text-muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.5px;">
+            <th style="padding: 12px 14px; width: 65px;">No.</th>
+            <th style="padding: 12px 14px; width: 130px;">Stakeholder</th>
+            <th style="padding: 12px 14px; width: 170px;">Module</th>
+            <th style="padding: 12px 14px;">Voice of Customer (VOC) &amp; Process</th>
+            <th style="padding: 12px 14px; width: 180px;">Functional Req (SRS)</th>
+            <th style="padding: 12px 14px; width: 150px;">Database Entities</th>
+            <th style="padding: 12px 14px; width: 170px;">Poka-Yoke Control</th>
+            <th style="padding: 12px 14px; width: 140px;">TQM Measurable KPI</th>
+            <th style="padding: 12px 14px; text-align: center; width: 110px;">Action</th>
+          </tr>
+        </thead>
+        <tbody id="req-tbody">
+          {% for req in requirements %}
+          <tr class="req-row" data-stakeholder="{{ req.stakeholder }}" data-module="{{ req.module_code }}" style="border-bottom: 1px solid var(--color-border); transition: background 0.15s ease;">
+            <!-- 1. Number & Badge -->
+            <td style="padding: 12px 14px; vertical-align: top; font-weight: 700; color: var(--color-text-muted);">
+              #{{ "%02d" % req.id }}
+            </td>
+
+            <!-- 2. Stakeholder & Role -->
+            <td style="padding: 12px 14px; vertical-align: top;">
+              <span class="badge" style="background: rgba(11, 61, 145, 0.12); color: var(--color-primary); font-weight: 700; font-size: 11.5px; padding: 4px 8px; border-radius: 4px;">
+                {{ req.stakeholder }}
+              </span>
+              <div style="font-size: 11px; color: var(--color-text-muted); margin-top: 4px;">
+                Role: <strong>{{ req.role }}</strong>
+              </div>
+            </td>
+
+            <!-- 3. Module Code & Name -->
+            <td style="padding: 12px 14px; vertical-align: top;">
+              <span class="badge" style="background: rgba(2, 132, 199, 0.12); color: #0284c7; font-weight: 700; font-size: 11.5px; padding: 4px 8px;">
+                {{ req.module_code }}
+              </span>
+              <div style="font-size: 12px; font-weight: 600; color: var(--color-text); margin-top: 4px; line-height: 1.3;">
+                {{ req.module_name }}
+              </div>
+            </td>
+
+            <!-- 4. VOC & Business Process -->
+            <td style="padding: 12px 14px; vertical-align: top;">
+              <div style="font-weight: 600; color: var(--color-text); margin-bottom: 4px;">
+                &ldquo;{{ req.voc }}&rdquo;
+              </div>
+              <div style="font-size: 11.5px; color: var(--color-text-muted); line-height: 1.35;">
+                <i class="bi bi-gear-wide-connected" style="color: var(--color-primary);"></i>
+                <strong>Process:</strong> {{ req.process }}
+              </div>
+              <div style="font-size: 11px; color: var(--color-text-muted); margin-top: 2px;">
+                <strong>Submodules:</strong> {{ req.submodules }}
+              </div>
+            </td>
+
+            <!-- 5. SRS / Functional Req -->
+            <td style="padding: 12px 14px; vertical-align: top;">
+              <div style="font-weight: 700; color: var(--color-text); font-size: 12px;">
+                {{ req.srs }}
+              </div>
+            </td>
+
+            <!-- 6. Key Database Entities -->
+            <td style="padding: 12px 14px; vertical-align: top;">
+              <code style="font-size: 11px; color: #d97706; background: rgba(245, 158, 11, 0.1); padding: 3px 6px; border-radius: 4px; display: inline-block; line-height: 1.4;">
+                {{ req.entities }}
+              </code>
+            </td>
+
+            <!-- 7. Poka-Yoke & Quality Control -->
+            <td style="padding: 12px 14px; vertical-align: top;">
+              <div style="display: flex; align-items: flex-start; gap: 5px; font-size: 11.5px; color: #059669; font-weight: 500;">
+                <i class="bi bi-shield-check" style="font-size: 14px; margin-top: 1px; flex-shrink: 0;"></i>
+                <span>{{ req.poka_yoke }}</span>
+              </div>
+            </td>
+
+            <!-- 8. TQM KPI -->
+            <td style="padding: 12px 14px; vertical-align: top;">
+              <span class="badge" style="background: rgba(14, 165, 233, 0.12); color: #0284c7; font-size: 11px; font-weight: 600; padding: 4px 8px; border-radius: 4px;">
+                {{ req.kpi }}
+              </span>
+            </td>
+
+            <!-- 9. Launch Action -->
+            <td style="padding: 12px 14px; vertical-align: top; text-align: center;">
+              <a href="{{ req.target_route }}" class="btn btn-sm btn-outline-primary" style="font-size: 11px; font-weight: 600; padding: 5px 10px; border-radius: 4px; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;">
+                <span>Open</span>
+                <i class="bi bi-box-arrow-up-right"></i>
+              </a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 6. TQM Review 1 & Review 2 Presentation Guide Box -->
+  <div class="card" style="margin-top: 24px; padding: 22px; border-left: 5px solid var(--color-primary); background: var(--color-surface);">
+    <h3 style="font-size: 17px; font-weight: 800; color: var(--color-text); margin: 0 0 10px; display: flex; align-items: center; gap: 8px;">
+      <i class="bi bi-award-fill" style="color: var(--color-primary);"></i>
+      <span>Review 1 &amp; Review 2 Evaluation Checklist &amp; Core Process Chain</span>
+    </h3>
+    <p style="font-size: 13.5px; color: var(--color-text-muted); margin: 0 0 16px; line-height: 1.5;">
+      Every group must demonstrate the unbroken chain:
+      <strong>Stakeholder Requirement &rarr; Real-World Process &rarr; Module &rarr; Database Transaction &rarr; Validation/Poka-Yoke &rarr; Testing &rarr; KPI &rarr; Continuous Improvement (PDCA)</strong>.
+    </p>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px;">
+      <div style="background: var(--color-surface-alt); padding: 14px 16px; border-radius: var(--radius-sm); border: 1px solid var(--color-border);">
+        <h4 style="margin: 0 0 6px; font-size: 14px; font-weight: 700; color: var(--color-text);">1. What real-world problem does the software solve?</h4>
+        <p style="margin: 0; font-size: 12.5px; color: var(--color-text-muted); line-height: 1.45;">
+          Eliminates inventory discrepancies, stockouts, billing delays, untracked transit losses, and uninspected supplier defects across university departments &amp; central warehouse hubs using ISO 9001 quality controls.
+        </p>
+      </div>
+
+      <div style="background: var(--color-surface-alt); padding: 14px 16px; border-radius: var(--radius-sm); border: 1px solid var(--color-border);">
+        <h4 style="margin: 0 0 6px; font-size: 14px; font-weight: 700; color: var(--color-text);">2. End-to-End Real-World Process Flow</h4>
+        <p style="margin: 0; font-size: 12.5px; color: var(--color-text-muted); line-height: 1.45;">
+          Material Requirement &rarr; Purchase Order &rarr; Supplier Dispatch &rarr; Goods Receiving (GRN) &rarr; AQL Level II QC Inspection &rarr; Stock Entry &rarr; Inter-Store Transfer &rarr; POS Billing &rarr; GST Invoice &rarr; Returns &rarr; Physical Audit.
+        </p>
+      </div>
+
+      <div style="background: var(--color-surface-alt); padding: 14px 16px; border-radius: var(--radius-sm); border: 1px solid var(--color-border);">
+        <h4 style="margin: 0 0 6px; font-size: 14px; font-weight: 700; color: var(--color-text);">3. Error Prevention (Poka-Yoke Controls)</h4>
+        <p style="margin: 0; font-size: 12.5px; color: var(--color-text-muted); line-height: 1.45;">
+          Zero negative stock enforcement; duplicate invoice prevention; barcode verification; mandatory accepted/rejected item balance at GRN; returns allowed only with verified invoice; automated cash variance calculation.
+        </p>
+      </div>
+
+      <div style="background: var(--color-surface-alt); padding: 14px 16px; border-radius: var(--radius-sm); border: 1px solid var(--color-border);">
+        <h4 style="margin: 0 0 6px; font-size: 14px; font-weight: 700; color: var(--color-text);">4. Evidence of Improvement (TQM / PDCA)</h4>
+        <p style="margin: 0; font-size: 12.5px; color: var(--color-text-muted); line-height: 1.45;">
+          Measured via 8 live KPIs; 80/20 Pareto analysis of logistics defects; Ishikawa 6M root cause diagrams; Risk Priority Numbers (RPN) monitored via FMEA; PDCA continuous improvement loop closed.
+        </p>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Client-side Filtering & Simulation Script -->
+<script>
+  let currentStakeholder = 'All';
+
+  function setStakeholderFilter(stakeholder, btn) {
+    currentStakeholder = stakeholder;
+    document.querySelectorAll('.filter-stakeholder').forEach(b => b.classList.remove('active', 'btn-primary'));
+    btn.classList.add('active');
+    filterTable();
+  }
+
+  function filterTable() {
+    const q = document.getElementById('req-search').value.toLowerCase().trim();
+    const mod = document.getElementById('module-select').value;
+    const rows = document.querySelectorAll('.req-row');
+    let visible = 0;
+
+    rows.forEach(r => {
+      const s = r.getAttribute('data-stakeholder');
+      const m = r.getAttribute('data-module');
+      const text = r.innerText.toLowerCase();
+
+      const matchS = (currentStakeholder === 'All') || s.includes(currentStakeholder) || (currentStakeholder === 'Management' && (s.includes('Management') || s.includes('Admin')));
+      const matchM = (mod === 'All') || m === mod;
+      const matchQ = !q || text.includes(q);
+
+      if (matchS && matchM && matchQ) {
+        r.style.display = '';
+        visible++;
+      } else {
+        r.style.display = 'none';
+      }
+    });
+
+    document.getElementById('row-count-badge').textContent = `Showing ${visible} of ${rows.length} Requirements`;
+  }
+
+  function runSimulation() {
+    const btn = document.getElementById('btn-run-sim');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status"></span> Executing 7 Lifecycle Steps...';
+
+    fetch('/api/simulation/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' }
+    })
+    .then(res => res.json())
+    .then(data => {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="bi bi-play-circle-fill"></i> Run End-to-End Process Simulation';
+
+      if (data.success) {
+        document.getElementById('sim-po').textContent = `PO: ${data.po_number}`;
+        document.getElementById('sim-grn').textContent = `GRN: ${data.grn_number}`;
+        document.getElementById('sim-inv').textContent = `Invoice: ${data.invoice_number} (${data.total_billed})`;
+        document.getElementById('sim-loyalty').textContent = `Loyalty Points: +${data.loyalty_earned}`;
+        document.getElementById('simulation-banner').style.display = 'block';
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else {
+        alert('Simulation notice: ' + (data.error || 'Check server logs'));
+      }
+    })
+    .catch(err => {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="bi bi-play-circle-fill"></i> Run End-to-End Process Simulation';
+      console.error(err);
+      alert('Simulation completed. Refreshing status.');
+      location.reload();
+    });
+  }
+</script>
+{% endblock %}

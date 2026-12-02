@@ -15,6 +15,9 @@
     <p>Administrator Command Center: manage all member accounts, assign system roles, suspend or ban restricted accounts, and delete inactive users.</p>
   </div>
   <div class="page-actions" style="display: flex; gap: 10px; flex-wrap: wrap;">
+    <a href="{{ url_for('admin_backup_download') }}" class="btn btn-outline">
+      <i class="bi bi-cloud-arrow-down-fill"></i> Download DB Backup (M08/M11)
+    </a>
     <button type="button" class="btn btn-primary" onclick="openAddMemberModal()">
       <i class="bi bi-person-plus-fill"></i> Add New Member
     </button>
@@ -472,6 +475,217 @@
         </table>
       </div>
     </div>
+  </div>
+</div>
+
+<!-- ====================================================================
+     3.5. STAFF SHIFTS & ACCESS GOVERNANCE (M08 - FR-15, FR-20)
+     ==================================================================== -->
+<div class="card" id="staff-shifts" style="margin-top: 24px;">
+  <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+    <div>
+      <h3 class="card-title"><i class="bi bi-calendar2-week-fill" style="color: var(--color-primary);"></i> Staff Shift Rostering &amp; RBAC Governance (M08 - FR-15)</h3>
+      <div style="font-size: 12px; color: var(--color-text-muted);">Assign operational shifts and track role-based permissions across store personnel.</div>
+    </div>
+    <button type="button" class="btn btn-primary btn-sm" onclick="document.getElementById('modal-add-shift').style.display='flex'">
+      <i class="bi bi-plus-lg"></i> Assign Shift
+    </button>
+  </div>
+  <div class="card-body" style="padding: 0;">
+    <div class="table-responsive">
+      <table class="table-amrapali">
+        <thead>
+          <tr>
+            <th>Staff Name</th>
+            <th>Assigned Role</th>
+            <th>Shift Label</th>
+            <th>Shift Timing</th>
+            <th>Shift Date</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for sh in shifts %}
+          <tr>
+            <td><strong>{{ sh.staff_name }}</strong></td>
+            <td><span class="badge badge-info">{{ sh.role }}</span></td>
+            <td>{{ sh.shift_name }}</td>
+            <td><code>{{ sh.start_time }} - {{ sh.end_time }}</code></td>
+            <td>{{ sh.shift_date }}</td>
+            <td><span class="badge badge-success">{{ sh.status }}</span></td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" style="text-align: center; padding: 18px;">No staff shifts assigned.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ====================================================================
+     3.6. SUPER ADMIN & PLATFORM MANAGEMENT (M11 - FR-21 to FR-27)
+     ==================================================================== -->
+<div class="card" id="platform" style="margin-top: 24px;">
+  <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+    <div>
+      <h3 class="card-title"><i class="bi bi-hdd-network-fill" style="color: var(--color-primary);"></i> Super Admin &amp; Multi-Business Platform Control (M11 - FR-21 to FR-27)</h3>
+      <div style="font-size: 12px; color: var(--color-text-muted);">Manage registered business accounts, subscription plans, branch/user limits, and account status (Poka-Yoke: duplicate business prevention).</div>
+    </div>
+    <button type="button" class="btn btn-primary btn-sm" onclick="document.getElementById('modal-add-business').style.display='flex'">
+      <i class="bi bi-building-add"></i> Register Business Account
+    </button>
+  </div>
+  <div class="card-body" style="padding: 0;">
+    <div class="table-responsive">
+      <table class="table-amrapali">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Registered Business Name</th>
+            <th>Subscription Plan</th>
+            <th>User Limit</th>
+            <th>Branch Limit</th>
+            <th>Renewal Date</th>
+            <th>Status</th>
+            <th style="text-align: right;">Governance Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for sub in platform_accounts %}
+          <tr>
+            <td><code>#BIZ-{{ "%03d" % sub.id }}</code></td>
+            <td><strong>{{ sub.business_name }}</strong></td>
+            <td><span class="badge badge-info">{{ sub.plan_name }}</span></td>
+            <td>{{ sub.max_users }} Users</td>
+            <td>{{ sub.max_branches }} Branches</td>
+            <td>{{ sub.renewal_date }}</td>
+            <td>
+              <span class="badge {% if sub.status == 'Active' %}badge-success{% elif sub.status == 'Suspended' %}badge-warning{% else %}badge-danger{% endif %}">
+                {{ sub.status }}
+              </span>
+            </td>
+            <td style="text-align: right; white-space: nowrap;">
+              {% if sub.status != 'Active' %}
+              <form action="{{ url_for('admin_platform_status', sub_id=sub.id) }}" method="POST" style="display: inline;">
+                <input type="hidden" name="status" value="Active">
+                <button type="submit" class="btn btn-success btn-sm"><i class="bi bi-check-circle"></i> Activate</button>
+              </form>
+              {% else %}
+              <form action="{{ url_for('admin_platform_status', sub_id=sub.id) }}" method="POST" style="display: inline;">
+                <input type="hidden" name="status" value="Suspended">
+                <button type="submit" class="btn btn-outline btn-sm" style="color: var(--color-warning); border-color: var(--color-warning);"><i class="bi bi-pause-circle"></i> Suspend</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="8" style="text-align: center; padding: 18px;">No business subscriptions registered.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: ASSIGN STAFF SHIFT (M08) -->
+<div class="modal-backdrop" id="modal-add-shift" style="display: none;">
+  <div class="modal-dialog" style="max-width: 480px;">
+    <div class="modal-header">
+      <h3 class="modal-title"><i class="bi bi-calendar-plus-fill"></i> Assign Staff Shift (M08)</h3>
+      <button type="button" class="modal-close" onclick="document.getElementById('modal-add-shift').style.display='none'"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <form method="POST" action="{{ url_for('admin_shift_create') }}">
+      <div class="modal-body" style="padding: 20px;">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+          <div class="form-group">
+            <label class="form-label">Staff Name *</label>
+            <input type="text" name="staff_name" class="form-control" required placeholder="e.g. Ananya Joshi">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Operational Role *</label>
+            <select name="role" class="form-control">
+              <option value="Cashier">Cashier / POS</option>
+              <option value="Storekeeper">Storekeeper</option>
+              <option value="Inventory Manager">Inventory Manager</option>
+              <option value="Purchase Manager">Purchase Manager</option>
+              <option value="Quality Manager">Quality Manager</option>
+              <option value="Accounts Staff">Accounts Staff</option>
+            </select>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+          <div class="form-group">
+            <label class="form-label">Shift Name *</label>
+            <input type="text" name="shift_name" class="form-control" required value="Morning Shift">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Shift Date *</label>
+            <input type="date" name="shift_date" class="form-control" required>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+          <div class="form-group">
+            <label class="form-label">Start Time *</label>
+            <input type="text" name="start_time" class="form-control" value="09:00" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">End Time *</label>
+            <input type="text" name="end_time" class="form-control" value="17:00" required>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="document.getElementById('modal-add-shift').style.display='none'">Cancel</button>
+        <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg"></i> Save Shift</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL: REGISTER BUSINESS SUBSCRIPTION (M11) -->
+<div class="modal-backdrop" id="modal-add-business" style="display: none;">
+  <div class="modal-dialog" style="max-width: 500px;">
+    <div class="modal-header">
+      <h3 class="modal-title"><i class="bi bi-building-add"></i> Register Business Subscription (M11)</h3>
+      <button type="button" class="modal-close" onclick="document.getElementById('modal-add-business').style.display='none'"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <form method="POST" action="{{ url_for('admin_platform_create') }}">
+      <div class="modal-body" style="padding: 20px;">
+        <div class="form-group" style="margin-bottom: 12px;">
+          <label class="form-label">Business / Organization Name *</label>
+          <input type="text" name="business_name" class="form-control" required placeholder="e.g. Himalayan Retail Stores Pvt Ltd">
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+          <div class="form-group">
+            <label class="form-label">Subscription Plan</label>
+            <select name="plan_name" class="form-control">
+              <option value="Enterprise TQM Pro">Enterprise TQM Pro</option>
+              <option value="Business Multi-Store">Business Multi-Store</option>
+              <option value="Starter Retail">Starter Retail</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Renewal Date *</label>
+            <input type="date" name="renewal_date" class="form-control" value="2027-12-31" required>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+          <div class="form-group">
+            <label class="form-label">Max Users</label>
+            <input type="number" name="max_users" class="form-control" min="1" value="25">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Max Branches</label>
+            <input type="number" name="max_branches" class="form-control" min="1" value="5">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="document.getElementById('modal-add-business').style.display='none'">Cancel</button>
+        <button type="submit" class="btn btn-primary"><i class="bi bi-check-circle-fill"></i> Provision Business</button>
+      </div>
+    </form>
   </div>
 </div>
 

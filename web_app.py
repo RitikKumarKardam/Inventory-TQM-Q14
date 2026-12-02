@@ -27,6 +27,7 @@ from flask import (
     redirect,
     render_template,
     request,
+    send_file,
     session,
     url_for,
 )
@@ -52,10 +53,14 @@ from services.auth_service import AuthService
 from services.email_service import EmailService, set_config_value
 from services.sms_service import SmsService
 from services.inventory_service import InventoryService
+from services.pos_service import POSService
+from services.procurement_service import ProcurementService
 from services.product_service import ProductService
 from services.report_service import ReportService
+from services.stakeholder_service import StakeholderService
 from services.supplier_service import SupplierService
 from services.tqm_service import TQMService
+from services.warehouse_service import WarehouseService
 from utils.logger import log_audit, log_error
 from utils.validators import ValidationError
 
@@ -484,6 +489,7 @@ def create_product():
         reorder_level = request.form.get("reorder_level", 5)
         price = request.form.get("price", 0.0)
         status = request.form.get("status", "Active")
+        brand = request.form.get("brand", "Generic").strip() or "Generic"
 
         data = ProductData(
             sku=sku,
@@ -494,6 +500,7 @@ def create_product():
             reorder_level=int(reorder_level),
             price=float(price),
             status=status,
+            brand=brand,
         )
         product_service.save_product(data)
         flash(f"Product '{sku} - {name}' added successfully to warehouse catalog.", "success")
@@ -516,6 +523,7 @@ def edit_product(product_id: int):
         reorder_level = request.form.get("reorder_level", 5)
         price = request.form.get("price", 0.0)
         status = request.form.get("status", "Active")
+        brand = request.form.get("brand", "Generic").strip() or "Generic"
 
         data = ProductData(
             sku=sku,
@@ -526,6 +534,7 @@ def edit_product(product_id: int):
             reorder_level=int(reorder_level),
             price=float(price),
             status=status,
+            brand=brand,
         )
         product_service.save_product(data, product_id=product_id)
         flash(f"Product '{sku}' updated successfully.", "success")
@@ -711,6 +720,7 @@ def tqm_suite():
     fishbone_data = tqm_service.get_fishbone_model()
     fmea_records = tqm_service.get_fmea_records()
     pdca_records = tqm_service.get_pdca_records()
+    complaints = StakeholderService.get_complaints()
 
     return render_template(
         "tqm.html",
@@ -719,7 +729,44 @@ def tqm_suite():
         fishbone=fishbone_data,
         fmea_records=fmea_records,
         pdca_records=pdca_records,
+        complaints=complaints,
     )
+
+
+@app.route("/tqm/complaint/add", methods=["POST"])
+def add_complaint():
+    user = session.get("user", {})
+    res = StakeholderService.create_complaint(
+        customer_name=request.form.get("customer_name", ""),
+        contact=request.form.get("contact", ""),
+        issue_type=request.form.get("issue_type", "Damaged Product"),
+        description=request.form.get("description", ""),
+        severity=request.form.get("severity", "Medium"),
+        assigned_to=request.form.get("assigned_to", "Quality Manager"),
+        logged_by=user.get("username", CURRENT_USER),
+    )
+    if res.get("success"):
+        flash(f"Quality complaint {res['complaint_no']} logged in M10 register.", "success")
+    else:
+        flash(res.get("error", "Unable to log complaint."), "danger")
+    return redirect(url_for("tqm_suite") + "#tab-complaints")
+
+
+@app.route("/tqm/complaint/<int:complaint_id>/capa", methods=["POST"])
+def update_complaint_capa(complaint_id: int):
+    user = session.get("user", {})
+    res = StakeholderService.update_complaint_capa(
+        complaint_id=complaint_id,
+        root_cause=request.form.get("root_cause", ""),
+        corrective_action=request.form.get("corrective_action", ""),
+        status=request.form.get("status", "Resolved"),
+        updated_by=user.get("username", CURRENT_USER),
+    )
+    if res.get("success"):
+        flash("CAPA Root Cause & Corrective Action updated successfully.", "success")
+    else:
+        flash(res.get("error", "Failed to update CAPA."), "danger")
+    return redirect(url_for("tqm_suite") + "#tab-complaints")
 
 
 @app.route("/tqm/fmea/add", methods=["POST"])
@@ -800,6 +847,10 @@ def reports():
     quality_summary = report_service.quality_summary()
     audit_rows = report_service.recent_audit(limit=100)
     error_rows = report_service.recent_errors(limit=50)
+    velocity_rows = report_service.fast_slow_moving_products()
+    branch_rows = report_service.branch_sales_comparison()
+    financial_summary = report_service.financial_profit_summary()
+    exception_register = report_service.void_and_exception_register()
 
     return render_template(
         "reports.html",
@@ -808,6 +859,10 @@ def reports():
         quality_summary=quality_summary,
         audit_rows=audit_rows,
         error_rows=error_rows,
+        velocity_rows=velocity_rows,
+        branch_rows=branch_rows,
+        financial_summary=financial_summary,
+        exception_register=exception_register,
     )
 
 
@@ -1222,6 +1277,8 @@ def admin_members():
 
     all_users = auth_service.get_all_users()
     session_tracking = auth_service.get_member_session_tracking()
+    shifts = StakeholderService.get_staff_shifts()
+    platform_accounts = StakeholderService.get_platform_accounts()
     stats = {
         "total": len(all_users),
         "active": sum(1 for u in all_users if u.get("status") == "Active"),
@@ -1237,8 +1294,83 @@ def admin_members():
         users=all_users,
         stats=stats,
         session_tracking=session_tracking,
+        shifts=shifts,
+        platform_accounts=platform_accounts,
         is_admin=True,
     )
+
+
+@app.route("/admin/shifts/create", methods=["POST"])
+def admin_shift_create():
+    user = session.get("user", {})
+    if not user.get("is_admin"):
+        flash("Access Denied: Only Administrators can assign staff shifts.", "danger")
+        return redirect(url_for("dashboard"))
+
+    res = StakeholderService.create_staff_shift(
+        staff_name=request.form.get("staff_name", ""),
+        role=request.form.get("role", "Cashier"),
+        shift_name=request.form.get("shift_name", "Morning Shift"),
+        start_time=request.form.get("start_time", "09:00"),
+        end_time=request.form.get("end_time", "17:00"),
+        shift_date=request.form.get("shift_date", ""),
+        created_by=user.get("username", CURRENT_USER),
+    )
+    if res.get("success"):
+        flash("Staff shift assigned successfully (M08).", "success")
+    else:
+        flash(res.get("error", "Unable to assign shift."), "danger")
+    return redirect(url_for("admin_members") + "#staff-shifts")
+
+
+@app.route("/admin/platform/create", methods=["POST"])
+def admin_platform_create():
+    user = session.get("user", {})
+    if not user.get("is_admin"):
+        flash("Access Denied: Super Admin privileges required (M11).", "danger")
+        return redirect(url_for("dashboard"))
+
+    res = StakeholderService.create_platform_account(
+        business_name=request.form.get("business_name", ""),
+        plan_name=request.form.get("plan_name", "Enterprise TQM Pro"),
+        max_users=int(request.form.get("max_users", 25)),
+        max_branches=int(request.form.get("max_branches", 5)),
+        renewal_date=request.form.get("renewal_date", "2027-12-31"),
+        admin_user=user.get("username", CURRENT_USER),
+    )
+    if res.get("success"):
+        flash("Business account & subscription provisioned (M11).", "success")
+    else:
+        flash(res.get("error", "Unable to register business account."), "danger")
+    return redirect(url_for("admin_members") + "#platform")
+
+
+@app.route("/admin/platform/<int:sub_id>/status", methods=["POST"])
+def admin_platform_status(sub_id: int):
+    user = session.get("user", {})
+    if not user.get("is_admin"):
+        flash("Access Denied: Super Admin privileges required (M11).", "danger")
+        return redirect(url_for("dashboard"))
+
+    new_status = request.form.get("status", "Active")
+    res = StakeholderService.update_platform_status(sub_id, new_status, admin_user=user.get("username", CURRENT_USER))
+    if res.get("success"):
+        flash(f"Business account status updated to {new_status}.", "success")
+    else:
+        flash(res.get("error", "Failed to update status."), "danger")
+    return redirect(url_for("admin_members") + "#platform")
+
+
+@app.route("/admin/backup/download")
+def admin_backup_download():
+    user = session.get("user", {})
+    if not user.get("is_admin"):
+        flash("Access Denied: Administrator privileges required for database backup.", "danger")
+        return redirect(url_for("dashboard"))
+
+    from database.db import DB_PATH
+    log_audit(user.get("username", CURRENT_USER), "DB_BACKUP_EXPORT", "PlatformM11", "Downloaded full SQLite inventory backup")
+    return send_file(DB_PATH, as_attachment=True, download_name="inventory_tqm_backup.db")
 
 
 @app.route("/admin/members/live-sessions")
@@ -1372,6 +1504,392 @@ def admin_member_create():
         return jsonify({"success": True, "message": message})
     flash(message, "success")
     return redirect(url_for("admin_members"))
+
+
+# =============================================================================
+# 10.6. STAKEHOLDER TRACEABILITY HUB (M01-M11) & END-TO-END SIMULATION
+# =============================================================================
+
+@app.route("/stakeholders")
+def stakeholders():
+    requirements = StakeholderService.get_all_requirements()
+    kpis = StakeholderService.get_live_tqm_kpis()
+    return render_template(
+        "stakeholders.html",
+        active_page="stakeholders",
+        requirements=requirements,
+        kpis=kpis,
+    )
+
+
+@app.route("/api/simulation/run", methods=["POST"])
+def api_run_simulation():
+    res = StakeholderService.run_end_to_end_simulation()
+    return jsonify(res)
+
+
+# =============================================================================
+# 10.7. SALES & POS BILLING TERMINAL, PAYMENTS, RETURNS & LOYALTY (M02, M03, M04, M07)
+# =============================================================================
+
+@app.route("/pos")
+def pos_terminal():
+    from datetime import date
+    today_str = date.today().isoformat()
+    products = POSService.get_pos_products()
+    stores = WarehouseService.get_stores()
+    customers = POSService.get_customers()
+    promotions = POSService.get_promotions(include_inactive=True)
+    invoices = POSService.get_invoices(limit=30)
+    returns = POSService.get_returns(limit=20)
+    closing_summary = POSService.get_daily_closing_summary(today_str)
+    expenses = POSService.get_expenses(limit=30)
+
+    return render_template(
+        "pos.html",
+        active_page="pos",
+        products=products,
+        stores=stores,
+        customers=customers,
+        promotions=promotions,
+        invoices=invoices,
+        returns=returns,
+        closing_summary=closing_summary,
+        expenses=expenses,
+    )
+
+
+@app.route("/pos/checkout", methods=["POST"])
+def pos_checkout():
+    user = session.get("user", {})
+    data = request.get_json(silent=True) or {}
+    items = data.get("items", [])
+    cust_id = data.get("customer_id")
+    store_id = int(data.get("store_id") or 1)
+    coupon = data.get("coupon_code", "")
+    pay_method = data.get("payment_method", "Cash")
+    redeem_points = int(data.get("redeem_points") or 0)
+
+    res = POSService.create_sale(
+        items=items,
+        customer_id=int(cust_id) if cust_id else None,
+        store_id=store_id,
+        coupon_code=coupon,
+        payment_method=pay_method,
+        cashier_name=user.get("full_name") or user.get("username") or "Cashier",
+        redeem_points=redeem_points,
+    )
+    status_code = 200 if res.get("success") else 400
+    return jsonify(res), status_code
+
+
+@app.route("/api/pos/validate-coupon", methods=["POST"])
+def api_validate_coupon():
+    data = request.get_json(silent=True) or {}
+    code = data.get("coupon_code", "")
+    subtotal = float(data.get("subtotal") or 0.0)
+    return jsonify(POSService.validate_coupon(code, subtotal))
+
+
+@app.route("/pos/invoice/<invoice_no>")
+def pos_invoice_details(invoice_no: str):
+    details = POSService.get_invoice_details(invoice_no)
+    if not details:
+        return jsonify({"error": "Invoice not found"}), 404
+    return jsonify(details)
+
+
+@app.route("/pos/invoice/<invoice_no>/void", methods=["POST"])
+def pos_void_invoice(invoice_no: str):
+    user = session.get("user", {})
+    reason = request.form.get("reason", "").strip()
+    res = POSService.void_invoice(
+        invoice_no=invoice_no,
+        reason=reason,
+        approved_by=user.get("username", CURRENT_USER),
+    )
+    if res.get("success"):
+        flash(f"Invoice {invoice_no} voided and stock restored to inventory.", "warning")
+    else:
+        flash(res.get("error", "Unable to void invoice."), "danger")
+    return redirect(url_for("pos_terminal"))
+
+
+@app.route("/pos/return", methods=["POST"])
+def pos_customer_return():
+    user = session.get("user", {})
+    res = POSService.process_customer_return(
+        invoice_no=request.form.get("invoice_no", "").strip().upper(),
+        product_id=int(request.form.get("product_id") or 0),
+        quantity=int(request.form.get("quantity") or 1),
+        reason=request.form.get("reason", "").strip(),
+        item_condition=request.form.get("item_condition", "Defective"),
+        action_taken=request.form.get("action_taken", "Refund"),
+        approved_by=user.get("username", "Store Manager"),
+    )
+    if res.get("success"):
+        flash(f"Return {res['return_no']} processed (₹{res['refund_amount']:,.2f}).", "success")
+    else:
+        flash(res.get("error", "Unable to process customer return."), "danger")
+    return redirect(url_for("pos_terminal") + "#returns")
+
+
+@app.route("/pos/closing", methods=["POST"])
+def pos_daily_closing():
+    user = session.get("user", {})
+    from datetime import date
+    target_date = request.form.get("target_date") or date.today().isoformat()
+    actual_cash = float(request.form.get("actual_cash") or 0.0)
+    notes = request.form.get("notes", "").strip()
+
+    res = POSService.record_daily_closing(
+        target_date=target_date,
+        actual_cash=actual_cash,
+        cashier_name=user.get("full_name") or user.get("username") or "Cashier",
+        verified_by=user.get("username", "Accounts Staff"),
+        notes=notes,
+    )
+    if res.get("success"):
+        flash(f"Daily cash closing saved for {target_date} (Variance: ₹{res['variance']:,.2f}).", "success")
+    else:
+        flash(res.get("error", "Failed to save closing."), "danger")
+    return redirect(url_for("pos_terminal") + "#closings")
+
+
+@app.route("/pos/expense/create", methods=["POST"])
+def pos_record_expense():
+    user = session.get("user", {})
+    from datetime import date
+    res = POSService.record_expense(
+        expense_date=request.form.get("expense_date") or date.today().isoformat(),
+        category=request.form.get("category", "Store Utilities"),
+        amount=float(request.form.get("amount") or 0.0),
+        paid_to=request.form.get("paid_to", ""),
+        payment_mode=request.form.get("payment_mode", "Cash"),
+        approved_by=user.get("username", "Accounts Staff"),
+        remarks=request.form.get("remarks", ""),
+    )
+    if res.get("success"):
+        flash("Store expense logged in Accounts ledger (M03).", "success")
+    else:
+        flash(res.get("error", "Unable to record expense."), "danger")
+    return redirect(url_for("pos_terminal") + "#closings")
+
+
+@app.route("/pos/promotion/create", methods=["POST"])
+def pos_create_promotion():
+    user = session.get("user", {})
+    res = POSService.create_promotion(
+        coupon_code=request.form.get("coupon_code", ""),
+        title=request.form.get("title", ""),
+        discount_type=request.form.get("discount_type", "Percentage"),
+        discount_value=float(request.form.get("discount_value") or 0.0),
+        min_purchase=float(request.form.get("min_purchase") or 0.0),
+        max_discount=float(request.form.get("max_discount") or 1000.0),
+        usage_limit=int(request.form.get("usage_limit") or 100),
+        created_by=user.get("username", "Marketing Manager"),
+    )
+    if res.get("success"):
+        flash(f"Promotional coupon '{res['coupon_code']}' created (M07).", "success")
+    else:
+        flash(res.get("error", "Unable to create promotion."), "danger")
+    return redirect(url_for("pos_terminal") + "#promotions")
+
+
+@app.route("/pos/promotion/<int:promo_id>/toggle", methods=["POST"])
+def pos_toggle_promotion(promo_id: int):
+    user = session.get("user", {})
+    res = POSService.toggle_promotion(promo_id, updated_by=user.get("username", "Marketing Manager"))
+    if res.get("success"):
+        flash("Promotion status updated.", "success")
+    else:
+        flash(res.get("error", "Unable to update promotion."), "danger")
+    return redirect(url_for("pos_terminal") + "#promotions")
+
+
+@app.route("/pos/customer/create", methods=["POST"])
+def pos_create_customer():
+    user = session.get("user", {})
+    res = POSService.create_customer(
+        name=request.form.get("name", ""),
+        phone=request.form.get("phone", ""),
+        email=request.form.get("email", ""),
+        membership_tier=request.form.get("membership_tier", "Bronze"),
+        created_by=user.get("username", "Cashier"),
+    )
+    if res.get("success"):
+        flash(f"Customer '{res['customer_code']}' registered in Loyalty program (M07).", "success")
+    else:
+        flash(res.get("error", "Unable to register customer."), "danger")
+    return redirect(url_for("pos_terminal") + "#customers")
+
+
+# =============================================================================
+# 10.8. PROCUREMENT, PURCHASE ORDERS & GRN (M05, M06)
+# =============================================================================
+
+@app.route("/procurement")
+def procurement():
+    purchase_orders = ProcurementService.get_purchase_orders()
+    goods_receipt_notes = ProcurementService.get_goods_receipt_notes()
+    suppliers = supplier_service.list_suppliers()
+    products = product_service.list_products()
+    stores = WarehouseService.get_stores()
+
+    return render_template(
+        "procurement.html",
+        active_page="procurement",
+        purchase_orders=purchase_orders,
+        goods_receipt_notes=goods_receipt_notes,
+        suppliers=suppliers,
+        products=products,
+        stores=stores,
+    )
+
+
+@app.route("/procurement/po/create", methods=["POST"])
+def procurement_create_po():
+    user = session.get("user", {})
+    supplier_id = int(request.form.get("supplier_id") or 0)
+    delivery_due = request.form.get("delivery_due", "")
+
+    prod_ids = request.form.getlist("item_product_id[]")
+    quantities = request.form.getlist("item_quantity[]")
+    prices = request.form.getlist("item_price[]")
+
+    items = []
+    for p_id, qty, prc in zip(prod_ids, quantities, prices):
+        if p_id and int(qty or 0) > 0:
+            items.append({
+                "product_id": int(p_id),
+                "quantity": int(qty),
+                "unit_price": float(prc or 0.0),
+            })
+
+    res = ProcurementService.create_purchase_order(
+        supplier_id=supplier_id,
+        items=items,
+        created_by=user.get("username", "Purchase Manager"),
+        delivery_due=delivery_due,
+    )
+    if res.get("success"):
+        flash(f"Purchase Order {res['po_number']} created (₹{res['total_amount']:,.2f}).", "success")
+    else:
+        flash(res.get("error", "Failed to create Purchase Order."), "danger")
+    return redirect(url_for("procurement"))
+
+
+@app.route("/procurement/po/<int:po_id>/status", methods=["POST"])
+def procurement_update_po_status(po_id: int):
+    user = session.get("user", {})
+    status = request.form.get("status", "Approved")
+    res = ProcurementService.update_po_status(
+        po_id=po_id,
+        status=status,
+        updated_by=user.get("username", "Purchase Manager"),
+    )
+    if res.get("success"):
+        flash(f"Purchase Order status updated to '{status}'.", "success")
+    else:
+        flash(res.get("error", "Unable to update PO status."), "danger")
+    return redirect(url_for("procurement"))
+
+
+@app.route("/procurement/grn/create", methods=["POST"])
+def procurement_create_grn():
+    user = session.get("user", {})
+    po_raw = request.form.get("po_id")
+    res = ProcurementService.record_grn(
+        po_id=int(po_raw) if po_raw else None,
+        supplier_id=int(request.form.get("supplier_id") or 0),
+        product_id=int(request.form.get("product_id") or 0),
+        store_id=int(request.form.get("store_id") or 1),
+        invoice_no=request.form.get("invoice_no", "").strip(),
+        received_by=user.get("username", "Storekeeper"),
+        total_received=int(request.form.get("total_received") or 0),
+        total_accepted=int(request.form.get("total_accepted") or 0),
+        total_rejected=int(request.form.get("total_rejected") or 0),
+        remarks=request.form.get("remarks", "").strip(),
+    )
+    if res.get("success"):
+        flash(f"GRN {res['grn_number']} logged ({res['status']}: {res['accepted_qty']} accepted).", "success")
+    else:
+        flash(res.get("error", "Failed to record GRN."), "danger")
+    return redirect(url_for("procurement") + "#grns")
+
+
+# =============================================================================
+# 10.9. MULTI-STORE WAREHOUSES, STOCK TRANSFERS & PHYSICAL AUDITS (M05, M10)
+# =============================================================================
+
+@app.route("/warehouses")
+def warehouses():
+    stores = WarehouseService.get_stores()
+    store_inventory = WarehouseService.get_store_inventory()
+    transfers = WarehouseService.get_stock_transfers()
+    audits = WarehouseService.get_physical_audits()
+    products = product_service.list_products()
+
+    return render_template(
+        "warehouses.html",
+        active_page="warehouses",
+        stores=stores,
+        store_inventory=store_inventory,
+        transfers=transfers,
+        audits=audits,
+        products=products,
+    )
+
+
+@app.route("/warehouses/transfer/create", methods=["POST"])
+def warehouse_create_transfer():
+    user = session.get("user", {})
+    res = WarehouseService.create_stock_transfer(
+        from_store_id=int(request.form.get("from_store_id") or 1),
+        to_store_id=int(request.form.get("to_store_id") or 2),
+        product_id=int(request.form.get("product_id") or 0),
+        quantity=int(request.form.get("quantity") or 0),
+        requested_by=user.get("username", "Storekeeper"),
+        notes=request.form.get("notes", "").strip(),
+    )
+    if res.get("success"):
+        flash(f"Inter-store stock transfer {res['transfer_no']} created.", "success")
+    else:
+        flash(res.get("error", "Transfer creation failed."), "danger")
+    return redirect(url_for("warehouses") + "#transfers")
+
+
+@app.route("/warehouses/transfer/<int:transfer_id>/action", methods=["POST"])
+def warehouse_transfer_action(transfer_id: int):
+    user = session.get("user", {})
+    action = request.form.get("action", "approve")
+    res = WarehouseService.update_transfer_status(
+        transfer_id=transfer_id,
+        action=action,
+        updated_by=user.get("username", "Store Manager"),
+    )
+    if res.get("success"):
+        flash(f"Transfer updated to '{res['status']}'.", "success")
+    else:
+        flash(res.get("error", "Transfer action failed."), "danger")
+    return redirect(url_for("warehouses") + "#transfers")
+
+
+@app.route("/warehouses/audit/record", methods=["POST"])
+def warehouse_record_audit():
+    user = session.get("user", {})
+    res = WarehouseService.record_physical_audit(
+        store_id=int(request.form.get("store_id") or 1),
+        product_id=int(request.form.get("product_id") or 0),
+        physical_quantity=int(request.form.get("physical_quantity") or 0),
+        reason=request.form.get("reason", "").strip(),
+        auditor=user.get("username", "Quality Auditor"),
+    )
+    if res.get("success"):
+        flash(f"Physical audit {res['audit_no']} recorded (Variance: {res['variance']}).", "success")
+    else:
+        flash(res.get("error", "Audit failed."), "danger")
+    return redirect(url_for("warehouses") + "#audits")
 
 
 # =============================================================================
