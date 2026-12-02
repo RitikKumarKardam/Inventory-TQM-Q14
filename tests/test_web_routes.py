@@ -748,6 +748,11 @@ def test_stakeholder_requirements_m01_to_m11():
     client = app.test_client()
     client.post("/login", data={"username": "prariti", "password": "Rp@12345678"})
 
+    # Verify Stakeholder Requirements option is NOT in the sidebar MAIN MENU
+    res_dash = client.get("/")
+    assert res_dash.status_code == 200
+    assert "Stakeholders (M01-M11)" not in res_dash.data.decode("utf-8")
+
     # 1. Verify all 21 Stakeholder Requirement rows (FR-01 to FR-27, M01 to M11) appear on /stakeholders
     res_st = client.get("/stakeholders")
     assert res_st.status_code == 200
